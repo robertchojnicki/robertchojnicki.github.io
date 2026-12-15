@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Robert Chojnicki · portfolio</title>
+  <meta name="description" content="Robert Chojnicki's portfolio as a street corner in Mong Kok, Hong Kong, at night. A 3D scene built with Three.js.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <!-- podgląd linku (Messenger, LinkedIn, mail; zgłoszenie #51): obrazek to kadr startowy w dzień, 1200x630, robi go
+       narzedzia/podglad.mjs. Strona nie jest jeszcze opublikowana, więc adresy względne i bez og:url; po publikacji
+       wpisz tu pełny adres obrazka (część serwisów czyta tylko pełny). -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Robert Chojnicki · portfolio">
+  <meta property="og:description" content="A portfolio you walk into: a street corner in Mong Kok, Hong Kong, drawn as a 3D sketch. Click a neon sign to open a project.">
+  <meta property="og:image" content="podglad.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A sketched street corner in Mong Kok by day, with neon signs reading AKITARA, REDACT and DROKMO.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Robert Chojnicki · portfolio">
+  <meta name="twitter:description" content="A portfolio you walk into: a street corner in Mong Kok, Hong Kong, drawn as a 3D sketch. Click a neon sign to open a project.">
+  <meta name="twitter:image" content="podglad.jpg">
+  <meta name="twitter:image:alt" content="A sketched street corner in Mong Kok by day, with neon signs reading AKITARA, REDACT and DROKMO.">
+  <meta name="theme-color" content="#161b32" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#c3c2ba" media="(prefers-color-scheme: light)">
+  <!-- pora dnia według godziny w Hongkongu (zgłoszenie #52): window.__pora liczy, ile dnia jest w scenie (1 dzień, 0 noc,
+       pomiędzy zmierzch i świt), a motyw interfejsu (data-motyw) ustawia przed pierwszym rysowaniem. Jedyne miejsce
+       z tym rachunkiem: src/motyw.js miesza z niego palety sceny, narzedzia/test_pora.mjs sprawdza go w node.
+       ?motyw=jasny|ciemny wymusza dzień albo noc, ?pora=dzien|zmierzch|noc|swit porę, ?godzina=HH:MM albo
+       RRRR-MM-DDTHH:MM czas w Hongkongu (zatrzymany; src/motyw.js zmienia go w teście bez przeładowania), ?pora=system
+       dawny wybór według motywu komputera.
+       slonce(dzienRoku): wschód i zachód słońca w Hongkongu (22,3° N, 114,17° E, UTC+8 bez czasu letniego) w minutach
+       doby, wzór NOAA, dokładność kilku minut. wChwili(ms): dzien 0..1; świt od 40 min przed wschodem do 20 min po nim,
+       zmierzch od 20 min przed zachodem do 40 min po nim (w mieście neony i okna świecą jeszcze w szarówce), środek
+       10 min przed wschodem i 10 min po zachodzie. motyw(jasny): data-motyw (kolory interfejsu, styles.css) i kolor
+       paska przeglądarki. Dokładnie decyduje jasność kartki sceny (src/motyw.js, PROG_JASNOSCI); tu przed wczytaniem
+       sceny przybliżenie progiem pory 0,25 (kartka zmierzchu i świtu zostaje jasna dłużej niż do środka przejścia). -->
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      var R = Math.PI / 180, SZER = 22.3 * R, DLUG = 114.17, STREFA = 8;
+      function slonce(dzienRoku) {
+        var g = 2 * Math.PI / 365 * (dzienRoku - 1);
+        var rownanie = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+        var deklinacja = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+        var kat = Math.acos(Math.cos(90.833 * R) / (Math.cos(SZER) * Math.cos(deklinacja)) - Math.tan(SZER) * Math.tan(deklinacja)) / R;
+        var poludnie = 720 - 4 * DLUG - rownanie + 60 * STREFA;
+        return { wschod: poludnie - 4 * kat, zachod: poludnie + 4 * kat };
+      }
+      function gladko(a, b, x) { var t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+      function wChwili(ms) {
+        var d = new Date(ms + STREFA * 3600000);
+        var dzienRoku = Math.floor((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86400000) + 1;
+        var minuty = d.getUTCHours() * 60 + d.getUTCMinutes() + d.getUTCSeconds() / 60;
+        var s = slonce(dzienRoku);
+        var dzien = minuty < 720 ? gladko(s.wschod - 40, s.wschod + 20, minuty) : 1 - gladko(s.zachod - 20, s.zachod + 40, minuty);
+        return { dzien: dzien, nazwa: dzien >= 1 ? 'dzien' : dzien <= 0 ? 'noc' : minuty < 720 ? 'swit' : 'zmierzch' };
+      }
+      function godzina(tekst) {
+        var m = /^(?:(\d{4})-(\d{2})-(\d{2})T)?(\d{1,2}):(\d{2})$/.exec(tekst || '');
+        if (!m || +m[4] > 23 || +m[5] > 59) return null;
+        var dzis = new Date(Date.now() + STREFA * 3600000);
+        var r = m[1] ? +m[1] : dzis.getUTCFullYear(), mies = m[1] ? m[2] - 1 : dzis.getUTCMonth(), dz = m[1] ? +m[3] : dzis.getUTCDate();
+        var t = new Date(Date.UTC(r, mies, dz, +m[4], +m[5]));
+        if (t.getUTCMonth() !== mies || t.getUTCDate() !== dz) return null;
+        return t.getTime() - STREFA * 3600000;
+      }
+      var WYMUSZONE = { dzien: 1, zmierzch: 0.5, noc: 0, swit: 0.5 };
+      var motyw = q.get('motyw'), pora = q.get('pora'), zegar = godzina(q.get('godzina'));
+      var systemJasny = matchMedia('(prefers-color-scheme: light)');
+      var p = window.__pora = {
+        tryb: motyw === 'jasny' || motyw === 'ciemny' ? 'motyw' : WYMUSZONE.hasOwnProperty(pora) ? 'pora' : pora === 'system' ? 'system' : zegar !== null ? 'godzina' : 'zegar',
+        chwila: zegar,
+        slonce: slonce,
+        wChwili: wChwili,
+        godzina: godzina,
+        systemJasny: systemJasny,
+        teraz: function () {
+          if (p.tryb === 'motyw') return { dzien: motyw === 'jasny' ? 1 : 0, nazwa: motyw === 'jasny' ? 'dzien' : 'noc' };
+          if (p.tryb === 'pora') return { dzien: WYMUSZONE[pora], nazwa: pora };
+          if (p.tryb === 'system') return systemJasny.matches ? { dzien: 1, nazwa: 'dzien' } : { dzien: 0, nazwa: 'noc' };
+          return wChwili(p.tryb === 'godzina' ? p.chwila : Date.now());
+        },
+        motyw: function (jasny) {
+          if (typeof jasny === 'number') jasny = jasny >= 0.25;
+          document.documentElement.dataset.motyw = jasny ? 'jasny' : 'ciemny';
+          var metki = document.querySelectorAll('meta[name="theme-color"]');
+          for (var i = 0; i < metki.length; i++) metki[i].setAttribute('content', jasny ? '#c3c2ba' : '#161b32');
+        },
+      };
+      p.motyw(p.teraz().dzien);
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css?v=2026-12-15-pora-e">
+  <!-- kroje interfejsu (styles.css): Barlow Semi Condensed na napisy i przyciski, Barlow na tekst -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500&display=swap">
+  <!-- wersja plików (?v=) w adresach styles.css, src/main.js i modułów w import map; modele i dane dostają ją
+       w src/wersja.js. Po każdej zmianie plików podbij ją wszędzie naraz (README, „Wersja plików”), inaczej przeglądarka
+       może połączyć nowe pliki ze starymi z pamięci. Nowy moduł w src/ dopisz do import map. -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+        "./src/detale.js": "./src/detale.js?v=2026-12-15-pora-e",
+        "./src/drzewa.js": "./src/drzewa.js?v=2026-12-15-pora-e",
+        "./src/jakosc.js": "./src/jakosc.js?v=2026-12-15-pora-e",
+        "./src/jazda.js": "./src/jazda.js?v=2026-12-15-pora-e",
+        "./src/kamera.js": "./src/kamera.js?v=2026-12-15-pora-e",
+        "./src/latarnia-rogu.js": "./src/latarnia-rogu.js?v=2026-12-15-pora-e",
+        "./src/miasto.js": "./src/miasto.js?v=2026-12-15-pora-e",
+        "./src/model.js": "./src/model.js?v=2026-12-15-pora-e",
+        "./src/motyw.js": "./src/motyw.js?v=2026-12-15-pora-e",
+        "./src/neony.js": "./src/neony.js?v=2026-12-15-pora-e",
+        "./src/neony-szkic.js": "./src/neony-szkic.js?v=2026-12-15-pora-e",
+        "./src/para.js": "./src/para.js?v=2026-12-15-pora-e",
+        "./src/partery.js": "./src/partery.js?v=2026-12-15-pora-e",
+        "./src/projekty.js": "./src/projekty.js?v=2026-12-15-pora-e",
+        "./src/podpis.js": "./src/podpis.js?v=2026-12-15-pora-e",
+        "./src/przechodnie.js": "./src/przechodnie.js?v=2026-12-15-pora-e",
+        "./src/szkic.js": "./src/szkic.js?v=2026-12-15-pora-e",
+        "./src/taksowki.js": "./src/taksowki.js?v=2026-12-15-pora-e",
+        "./src/ulica.js": "./src/ulica.js?v=2026-12-15-pora-e",
+        "./src/wersja.js": "./src/wersja.js?v=2026-12-15-pora-e",
+        "./src/witryny.js": "./src/witryny.js?v=2026-12-15-pora-e"
+      }
+    }
+  </script>
+</head>
+<body>
+  <h1 class="tylko-czytniki">A street corner in Mong Kok</h1>
+
+  <canvas id="scena" role="img" aria-label="A street corner in Mong Kok, drawn as a 3D sketch. Drag or use the arrow keys to look around; the project buttons below open each project."></canvas>
+
+  <p class="podpowiedz" id="podpowiedz">Drag to look around · scroll or pinch to zoom · click a neon sign</p>
+
+  <nav class="projekty" aria-label="Projects" id="lista-projektow"></nav>
+
+  <!-- dialog niemodalny (celowo bez aria-modal i pułapki fokusu): scena obok dalej działa, Esc i Back zamykają -->
+  <aside class="panel" id="panel" hidden role="dialog" aria-labelledby="panel-tytul">
+    <button class="wroc" id="wroc" type="button" aria-keyshortcuts="Escape"><span aria-hidden="true">←</span> Back <span class="klawisz" aria-hidden="true">Esc</span></button>
+    <h2 id="panel-tytul"></h2>
+    <p class="panel-krotko" id="panel-krotko"></p>
+    <div id="panel-tresc"></div>
+  </aside>
+
+  <div class="przelaczniki">
+    <button type="button" id="przelacz-zrodla" aria-expanded="false" aria-controls="zrodla">Sources</button>
+  </div>
+
+  <div class="zrodla" id="zrodla" hidden role="region" aria-label="Sources">
+    <p>Buildings: 3D spatial data © Government of the Hong Kong Special Administrative Region (HKSAR), Lands Department, obtained from the CSDI Portal (<a href="https://portal.csdi.gov.hk" target="_blank" rel="noopener">portal.csdi.gov.hk</a>). The intellectual property rights in this data belong to the Government of the HKSAR and the relevant organisations. The 3D models of the buildings on this site are built from the same data.</p>
+    <p>Street layout: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL 1.0).</p>
+    <p>Signs, lettering and props are simple shapes made for this site; the lettering of real shop signs is replaced with project names or common Chinese shop words (no business names).</p>
+  </div>
+
+  <p class="zrodlo-stale" id="zrodlo-stale">3D data © Government of the HKSAR, via CSDI</p>
+
+  <div class="ladowanie" id="ladowanie">Loading the city…</div>
+
+  <script type="module" src="src/main.js?v=2026-12-15-pora-e"></script>
+</body>
+</html>
