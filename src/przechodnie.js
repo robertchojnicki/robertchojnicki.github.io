@@ -518,7 +518,7 @@ function postawa(o, ciezar = 0) {
   biodra.rotation.set(0, 0, s * 0.05);
   tulow.rotation.set(0, 0, -s * 0.055);
   const luzna = nogi[ciezar ? 1 : 0], podpora = nogi[ciezar ? 0 : 1];
-  luzna.zawias.rotation.set(-0.16, s * -0.22, s * -0.11); // luźna noga z przodu i w bok, stopa na zewnątrz
+  luzna.zawias.rotation.set(0, s * -0.22, s * -0.07); // luźna noga lekko w bok, stopa na zewnątrz (zgięcie: postaw())
   podpora.zawias.rotation.set(0.02, s * 0.08, s * -0.03);
   podpora.staw.rotation.x = 0.03;
   for (const r of rece) { r.zawias.rotation.x = 0.04; r.staw.rotation.set(-0.2, 0, 0); }
@@ -567,9 +567,8 @@ function ustawPoze(o, poza, wariant = 0) {
       tulow.rotation.y = 0.08;
     }
   } else if (poza === 'kieszenie') { kieszenie(o); glowa.rotation.set(-0.05, -0.25, 0.02); }
-  else if (poza === 'sciana') { // oparty plecami o ścianę: całe ciało odchylone, ręce w kieszeniach, luźna noga wysunięta
+  else if (poza === 'sciana') { // oparty plecami o ścianę: całe ciało odchylone, ręce w kieszeniach
     kieszenie(o);
-    o.userData.konczyny.nogi[o.userData.luzna].zawias.rotation.x = -0.32;
     tulow.rotation.x = 0.06; // barki od ściany
     glowa.rotation.set(0.1, 0.3, 0);
     o.userData.odchyl = -0.1;
@@ -606,20 +605,25 @@ function najnizej(n) {
 function postaw(o, ziemia) {
   const { nogi } = o.userData.konczyny;
   const luzna = nogi[o.userData.luzna ?? 0], podpora = nogi[1 - (o.userData.luzna ?? 0)];
-  // luźna noga: kolano zgięte (połowienie), aż jej but stanie tak nisko jak but nogi podporowej; gdy noga wysunięta
-  // tak daleko, że nawet prosta nie sięga ziemi, cofa się w biodrze
+  // Luźna noga (#88, poprawka: dawniej udo w przód, a kolano zgięte tak mocno, że pięta szła w górę i w tył jak
+  // w pół kroku): kolano lekko ugięte do przodu, a udo wychylone w przód o tyle samo, więc podudzie zostaje pionowo,
+  // stopa płasko, tuż obok stopy nogi podporowej (najwyżej kilka cm przed nią). Zgięcie (połowienie) takie, żeby but
+  // luźnej nogi stanął tak nisko jak but nogi podporowej (opadające biodro luźnej nogi wydłuża ją o centymetr-dwa).
   // (macierze tylko łańcucha luźnej nogi, nie całej postaci: przy wielu stojących to większość czasu wczytania)
-  luzna.staw.rotation.x = 0;
+  const zgiecie = (k) => { luzna.zawias.rotation.x = -k; luzna.staw.rotation.x = k; };
+  zgiecie(0);
   o.updateMatrixWorld(true);
   const dol = najnizej(podpora);
   const sieg = () => { luzna.staw.updateWorldMatrix(true, false); return najnizej(luzna) - dol; };
-  for (let i = 0; i < 40 && sieg() > 0; i++) luzna.zawias.rotation.x += 0.02;
-  let a = 0, b = 1.5;
+  let a = 0, b = 0.35;
   for (let i = 0; i < 18; i++) {
     const m = (a + b) / 2;
-    luzna.staw.rotation.x = m;
+    zgiecie(m);
     if (sieg() < 0) a = m; else b = m;
   }
+  zgiecie(a);
+  // gdyby nawet prosta luźna noga nie sięgała ziemi (dziś nie: opadające biodro ją wydłuża), stopa zostałaby nad ziemią;
+  // pilnuje tego test (test_przechodnie, części stojacy i naturalnosc: obie stopy najwyżej 1,5 cm od ziemi)
   o.updateMatrixWorld(true);
   o.position.y += ziemia - Math.min(najnizej(luzna), najnizej(podpora));
   o.updateMatrixWorld(true);
