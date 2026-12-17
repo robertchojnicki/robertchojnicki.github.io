@@ -17,6 +17,8 @@ import { zbudujPartery } from './partery.js';
 import { zbudujPodpis } from './podpis.js';
 import { zbudujPare } from './para.js';
 import { wytnijLatarnieModelu } from './latarnia-rogu.js';
+import { ustawPostep, schowajEkran, bladEkranu, czekajNaStart, ustawNapis } from './ladowanie.js';
+import { wlaczPrzejscia } from './przejscie.js';
 // Pogoda na żywo (deszcz z danych Hong Kong Observatory, src/pogoda.js) jest wyłączona przed publikacją (11.12.2026):
 // strona nie pyta HKO i nie pokazuje podpisu HKO, więc warunki HKO jej nie dotyczą. pogoda.js zostaje w repo, nieużywany.
 
@@ -451,15 +453,75 @@ const dodajFragment = (m) => {
   return m;
 };
 const wczytaj = (f, opcje = {}) => wczytajModel(scena, `modele/${f}.glb`, { jasnosc: 0.86, maleTekstury, ...opcje }).then(dodajFragment);
-const model = zModelem ? Promise.all(PIERWSZE.map((f) => wczytaj(f))) : Promise.resolve(null);
 // makieta jako szkic (świecą tylko neony projektów); ?szkic=0 to stary widok bez szkicu.
 // szkic.js wczytujemy od razu, równolegle z modelami: szkic jest nakładany przed zdjęciem ekranu ładowania,
 // a pętla klatek rusza dopiero po nim, więc stary, namalowany widok nie pojawia się ani na chwilę.
 // Gdy szkic.js się nie wczyta, strona pokazuje stary widok zamiast błędu.
 const zeSzkicem = trybSzkicu && zModelem;
+
+// Ekran ładowania do końca (zgłoszenie #86): zakrywa makietę, aż gotowe jest wszystko, co widać z kadru startowego
+// (obie fale modeli, szkic z detalami, witryny, sklepy, przechodnie w drugiej pozie, para, drzewa), i pokazuje postęp.
+// Potem przycisk Start (src/ladowanie.js); dopiero on odsłania makietę. Bezpiecznik: gdy coś nie dojedzie, Start
+// i tak po BEZPIECZNIK ms widocznej strony (karta w tle się nie liczy: tam klatki stoją i nic by się nie zbudowało),
+// najwcześniej przy pierwszym obrazie; bez pierwszego obrazu sam napis „Still loading…”. Wagi kroków z grubsza jak
+// czas na telefonie. __makieta.czasLadowania zostaje czasem pierwszego obrazu (jak przed #86: budżety testów sklepów
+// i taksówek, pomiar), czas do Startu to czasStartu.
+const BEZPIECZNIK = 20000;
+const BUDZET_DETALI_ZA_EKRANEM = 40; // ms jednego kawałka detali za ekranem ładowania (zwykle 6, src/szkic.js)
+let pierwszyObraz = false, bezpiecznikMinal = false, bladLadowania = false, czasomierzBezpiecznika = 0, startPokazany = false;
+{
+  // odliczanie tylko przy widocznej karcie
+  let zostalo = BEZPIECZNIK, od = 0;
+  const licz = () => {
+    if (bezpiecznikMinal || startPokazany || bladLadowania) return;
+    if (document.visibilityState === 'visible') {
+      od = performance.now();
+      czasomierzBezpiecznika = setTimeout(() => {
+        if (startPokazany || bladLadowania) return; // komunikat o błędzie zostaje
+        bezpiecznikMinal = true;
+        window.__makieta.bezpiecznik = !window.__makieta.gotowe;
+        if (pierwszyObraz) pokazStart();
+        else ustawNapis('Still loading the city…');
+      }, zostalo);
+    } else if (od) {
+      clearTimeout(czasomierzBezpiecznika);
+      zostalo -= performance.now() - od;
+      od = 0;
+    }
+  };
+  document.addEventListener('visibilitychange', licz);
+  licz();
+}
+const WAGI = { miasto: 1, model: 2, szkic: 0.5, budowa: 1, ruch: 0.5, tlo: 1, detale: 2, przechodnie: 0.5 };
+const SUMA_WAG = WAGI.miasto + WAGI.budowa + (zModelem ? PIERWSZE.length * WAGI.model + W_TLE.length * WAGI.tlo : 0) +
+  (zeSzkicem ? WAGI.szkic + WAGI.ruch + WAGI.detale + WAGI.przechodnie : 0);
+let zrobione = 0;
+const krok = (waga) => ustawPostep((zrobione += waga) / SUMA_WAG);
+const zKrokiem = (p, waga) => p.then((w) => (krok(waga), w));
+let wystartowana = false; // Start naciśnięty: fragment doładowany później (bezpiecznik) wchodzi łagodnie
+const czekajAz = (warunek) => new Promise((ok) => { const k = () => (warunek() ? ok() : setTimeout(k, 100)); k(); });
+const dwieKlatki = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+function pokazStart() {
+  if (startPokazany) return;
+  startPokazany = true;
+  clearTimeout(czasomierzBezpiecznika);
+  if (window.__makieta.szkic?.detale) window.__makieta.szkic.detale.budzetMs = 0; // bezpiecznik: dalej drobno, jak dawniej
+  window.__makieta.czasStartu = Math.round(performance.now() - t0Ladowania);
+  czekajNaStart().then(() => {
+    wystartowana = true;
+    schowajEkran();
+    // od teraz zmiana pory dnia idzie przez ekran przejścia (src/przejscie.js, zgłoszenie #87); wcześniej zakrywa ją
+    // ekran ładowania. Gotowe po dwóch klatkach w nowej porze: shadery przekompilowane (inne tonowanie), wszystko narysowane.
+    wlaczPrzejscia({ gotowe: dwieKlatki });
+    setTimeout(() => document.getElementById('podpowiedz').classList.add('ukryta'), 7000);
+  });
+}
+
+const model = zModelem ? Promise.all(PIERWSZE.map((f) => zKrokiem(wczytaj(f), WAGI.model))) : Promise.resolve(null);
+// szkic.js równolegle z modelami (opis wyżej, przy zeSzkicem)
 const modulSzkicu = zeSzkicem ? import('./szkic.js').catch((err) => console.error('szkic:', err)) : Promise.resolve(null);
 
-Promise.all([zbudujMiasto(scena, { pomin }), model, modulSzkicu])
+Promise.all([zKrokiem(zbudujMiasto(scena, { pomin }), WAGI.miasto), model, zeSzkicem ? zKrokiem(modulSzkicu, WAGI.szkic) : modulSzkicu])
   .then(([{ budynki, tlo }, , m]) => {
     if (tlo) tlo.userData.bezOdbicia = true;
     klimatyzatory(ulica, budynki, pomin);
@@ -482,39 +544,68 @@ Promise.all([zbudujMiasto(scena, { pomin }), model, modulSzkicu])
         console.error('szkic:', err);
       }
     }
-    // pierwsza klatka już w wyglądzie szkicu, narysowana zanim ekran ładowania zacznie znikać
+    krok(WAGI.budowa);
+    // pierwsza klatka już w wyglądzie szkicu, narysowana za ekranem ładowania (pętla klatek rusza po szkicu)
     if (zeSzkicem) klatka();
-    document.getElementById('ladowanie').classList.add('koniec');
-    if (window.__makieta) window.__makieta.czasLadowania = Math.round(performance.now() - t0Ladowania);
+    window.__makieta.czasLadowania = Math.round(performance.now() - t0Ladowania);
     jakosc.start();
     performance.mark('makieta-pierwszy-obraz');
+    pierwszyObraz = true;
+    if (bezpiecznikMinal) pokazStart(); // pierwszy obraz dopiero po bezpieczniku: Start od razu
     // drzewa skwerów (poza kadrem startowym) w następnej klatce po pierwszym obrazie, od razu ze szkicem
     // (s.odswiez obejmuje tylko nowe rzeczy), żeby ani przez chwilę nie stały w farbie
     // tak samo ruch ze zgłoszenia #54: para z kuchni (z dala od szyldów projektów) i jadąca taksówka
-    requestAnimationFrame(() => {
+    const gotowyRuch = new Promise((ok) => requestAnimationFrame(() => {
       ulica.userData.posadzDrzewa();
       try {
         s?.dodajJazde?.();
-        if (s && window.__makieta.partery) window.__makieta.para = zbudujPare(scena, window.__makieta.partery, { szyldy: klikalne, oko: sterowanie.dom.pozycja, yaw: sterowanie.dom.yaw });
+        if (s && window.__makieta.partery) window.__makieta.para = zbudujPare(scena, window.__makieta.partery, { szyldy: klikalne, witryny: (witrynyMakiety?.lista || []).map((w) => w.pudlo), oko: sterowanie.dom.pozycja, yaw: sterowanie.dom.yaw });
       } catch (err) {
         console.error('ruch:', err);
       }
       s?.odswiez(wszystkie);
-    });
-    setTimeout(() => document.getElementById('podpowiedz').classList.add('ukryta'), 7000);
-    if (!zModelem) return void jakosc.wczytane();
-    // druga fala: po pierwszym obrazie, żeby nie zabierała łącza fragmentom z pierwszego planu
-    const tlo2 = W_TLE.map((f) => wczytaj(f, { pojawianie: 900 }).catch((err) => console.error(`modele/${f}.glb:`, err)));
-    // każdy fragment otoczenia doładowany w tle od razu dostaje szkic
-    if (s) tlo2.forEach((p) => p.then(() => s.odswiez(wszystkie)).catch((err) => console.error('szkic:', err)));
-    Promise.all(tlo2).then(() => {
-      jakosc.wczytane();
-      window.__makieta?.partery?.pokazTlo(); // sklepy przed otoczeniem dopiero przy nim
-      if (window.__makieta) window.__makieta.czasCalosci = Math.round(performance.now() - t0Ladowania);
-    });
+      if (zeSzkicem) krok(WAGI.ruch);
+      ok();
+    }));
+    // stojący przechodnie (src/przechodnie.js) budują się po pierwszym obrazie, a ich drugą pozę (lekki ruch) liczą
+    // po kawałku w wolnych chwilach od pierwszej klatki z ruchem
+    const p = s?.przechodnie?.userData;
+    const gotowiPrzechodnie = p?.gotowe ? zKrokiem(p.gotowe.then(() => czekajAz(() => !p.ruchGotowy || p.ruchGotowy())), WAGI.przechodnie) : Promise.resolve();
+    let bladTla = false; // fragment otoczenia się nie wczytał: detale na niego nie poczekają
+    let gotoweTlo = Promise.resolve();
+    if (!zModelem) jakosc.wczytane();
+    else {
+      // druga fala: po pierwszym obrazie, żeby nie zabierała łącza fragmentom z pierwszego planu; za ekranem ładowania
+      // bez łagodnego wejścia (nikt go nie widzi), po Start (bezpiecznik) łagodnie
+      const tlo2 = W_TLE.map((f) => zKrokiem(wczytaj(f, { pojawianie: () => (wystartowana ? 900 : 0) }), WAGI.tlo).catch((err) => { bladTla = true; console.error(`modele/${f}.glb:`, err); }));
+      // każdy fragment otoczenia doładowany w tle od razu dostaje szkic
+      if (s) tlo2.forEach((p) => p.then(() => s.odswiez(wszystkie)).catch((err) => console.error('szkic:', err)));
+      gotoweTlo = Promise.all(tlo2).then(() => {
+        jakosc.wczytane();
+        window.__makieta?.partery?.pokazTlo(); // sklepy przed otoczeniem dopiero przy nim
+        if (window.__makieta) window.__makieta.czasCalosci = Math.round(performance.now() - t0Ladowania);
+      });
+    }
+    // detale (src/detale.js) rozlewają się po kawałku na wszystkie modele, także otoczenie z drugiej fali; za ekranem
+    // ładowania większymi kawałkami (klatek nikt nie widzi), po Start znowu po 6 ms
+    if (s?.detale && !startPokazany) s.detale.budzetMs = BUDZET_DETALI_ZA_EKRANEM;
+    const gotoweDetale = s?.detale ? zKrokiem(gotoweTlo.then(() => czekajAz(() => s.detale.gotowe || bladTla)), WAGI.detale) : Promise.resolve();
+    Promise.all([gotowyRuch, gotowiPrzechodnie, gotoweTlo, gotoweDetale])
+      .then(dwieKlatki) // nowe siatki i tekstury już raz narysowane (wysłane do karty) za ekranem
+      .then(() => {
+        window.__makieta.gotowe = true;
+        window.__makieta.ruchPrzyStarcie = !p?.ruchGotowy || p.ruchGotowy(); // dla testu: druga poza była przed Start
+        window.__makieta.czasGotowosci = Math.round(performance.now() - t0Ladowania);
+        pokazStart();
+      });
   })
   .catch((err) => {
-    document.getElementById('ladowanie').textContent = 'Could not load the city: ' + err.message;
+    // błąd przed pierwszym obrazem: napis zostaje (bezpiecznik go nie nadpisze). Błędy asynchroniczne po pierwszym
+    // obrazie (klatki, obietnice niżej) tu nie trafiają, tylko do konsoli: wtedy Start po bezpieczniku, z napisem
+    // „The city is ready”. Wyjątek rzucony od razu w tym samym .then (dziś nic takiego) też by tu trafił.
+    bladLadowania = true;
+    clearTimeout(czasomierzBezpiecznika);
+    bladEkranu('Could not load the city: ' + err.message);
     console.error(err);
   });
 // stary widok (?szkic=0, ?model=0) rysuje od początku, jak dotąd (z drzewami od razu)

@@ -16,7 +16,8 @@ import { zbudujDetale, SWIATLO, SCIANY_DETALI, MapaDetali, Rozlewanie } from './
 // Uwaga przy powrocie do false: taksówki też idą wtedy w szkic według maski (nie są już zawsze namalowane).
 const CALY_SZKIC = true;
 // Warstwa detali na całej makiecie (src/detale.js, Rozlewanie) budowana po pierwszej klatce kawałkami: zadania najwyżej
-// tyle ms naraz, paczka kresek osobno (kilkanaście ms); między nimi przeglądarka rysuje klatki.
+// tyle ms naraz, paczka kresek osobno (kilkanaście ms); między nimi przeglądarka rysuje klatki. Za ekranem ładowania
+// (zgłoszenie #86) nikt klatek nie widzi: main.js ustawia wtedy detale.budzetMs większy, żeby skończyć szybciej.
 const BUDZET_DETALI_MS = 6;
 // ILE SZKICU w wariancie mieszanym: jedna liczba. Farba sięga ZASIEG_FARBY metrów poza rdzeń (skrzyżowanie, róg SW z szyldami,
 // budynek ze świecącym balkonem); dalej zaczyna się szkic. Kiedy projekty się kończą, zwiększ zasięg:
@@ -297,14 +298,15 @@ const KRESKA_VERT = /* glsl */ `
   uniform float uWysokosc; // wysokość obrazu w pikselach CSS (onBeforeRender)
   uniform float uDosun; // 1 = dosuwanie kreski ku kamerze (niżej), 0 = bez (porównanie w teście)
   varying vec3 vPozW;
-  varying float vStrona, vJas, vT, vZanik, vZawsze;
+  varying float vStrona, vJas, vT, vZanik, vZawsze, vCienAuta;
   #include <common>
   #include <fog_pars_vertex>
   void main() {
     vec3 w = (modelMatrix * vec4(position, 1.0)).xyz;
     vec3 doKam = cameraPosition - w;
     float odl = length(doKam);
-    vec3 bok = normalize(cross(aKier, doKam) + 1e-5);
+    // kierunek kreski w świecie: rysunek jadącej taksówki (src/jazda.js) jest w układzie auta, które się obraca (#62)
+    vec3 bok = normalize(cross(normalize(mat3(modelMatrix) * aKier), doKam) + 1e-5);
     // ołówek cieńszy na końcach; nigdy węższy niż ok. 1 piksel
     float zwez = 0.4 + 0.6 * smoothstep(0.0, 0.08, aT) * (1.0 - smoothstep(0.92, 1.0, aT));
     zwez *= 1.0 - 0.75 * aT * aStyl.z; // linie perspektywy chudną ku punktowi zbiegu
@@ -317,7 +319,8 @@ const KRESKA_VERT = /* glsl */ `
     // z kadru startowego jako blada, rozmyta szarość (brzegi wstęgi są miękkie), więc detal było widać dopiero z bliska.
     if (aZawsze > 1.5) sz = clamp(aStyl.x * uGrubosc * zwez, 1.3 * piksel, 2.2 * piksel);
     w += bok * aStrona * sz * 0.5;
-    vPozW = w; vStrona = aStrona; vJas = aStyl.y; vT = aT; vZanik = aStyl.z; vZawsze = aZawsze;
+    // ujemna jasność: kreska cienia taksówki na jezdni (src/taksowki.js, rysujCien), gaśnie z porą (uCienAut, #62)
+    vPozW = w; vStrona = aStrona; vJas = abs(aStyl.y); vCienAuta = step(aStyl.y, 0.0); vT = aT; vZanik = aStyl.z; vZawsze = aZawsze;
     // Kreska leży w ścianie (gzyms, linia piętra), a do tego drży w poprzek o kilka cm, także w głąb ściany: przy
     // patrzeniu po skosie ściana zasłaniała ją kawałkami (schodki i przerwy, migotanie przy obrocie). Dosuwamy
     // wierzchołek po promieniu ku kamerze (na ekranie bez zmian): 8 cm plus 1,2% odległości, ale najwyżej 14 cm
@@ -337,8 +340,9 @@ const KRESKA_FRAG = /* glsl */ `
   uniform vec3 uKolor;
   uniform float uKrycie;
   uniform float uMglaMax;
+  uniform float uCienAut; // 1 w dzień, 0 nocą: cień taksówek tylko w dzień (o zmierzchu i świcie płynnie)
   varying vec3 vPozW;
-  varying float vStrona, vJas, vT, vZanik, vZawsze;
+  varying float vStrona, vJas, vT, vZanik, vZawsze, vCienAuta;
   #include <common>
   #include <fog_pars_fragment>
   ${GLSL_MASKA}
@@ -351,6 +355,7 @@ const KRESKA_FRAG = /* glsl */ `
     if (brzeg < 0.02 || m < 0.5) discard; // pod farbą kreski nie ma
     float ziarno = mix(0.55, 0.8, detal) + mix(0.45, 0.2, detal) * szSzum(vPozW * 7.0 + vec3(vT * 40.0));
     float a = uKrycie * brzeg * ziarno * (0.45 + 0.55 * vJas) * m;
+    a *= mix(1.0, uCienAut, vCienAuta);
     a *= mix(1.0, pow(clamp(1.0 - vT, 0.0, 1.0), 2.2), vZanik); // clamp: pow z ujemnej daje NaN, a bloom rozlewa go w czarny prostokąt
     if (a < 0.01) discard;
     gl_FragColor = vec4(uKolor * (0.7 + 0.55 * vJas), a);
@@ -550,6 +555,7 @@ function liniePerspektywy(los) {
 // same kreski i lustro odbić.
 function osobno(o) {
   for (let x = o; x; x = x.parent) {
+    if (x.userData.bezSzkicu) return true; // światła jadącej taksówki i lampy TAXI (src/taksowki.js, #62)
     if (x.name === 'przechodnie' || x.name === 'szkic-kreski' || x.name === 'odbicia' || x.name === 'szkic-detale' || x.name === 'para') return true;
     if (x.name === 'minibus' && calySzkic) return true; // schowany w całym szkicu (punkt 5a): bez konturów
   }
@@ -769,7 +775,7 @@ export function naszkicuj(scena, szyldy = [], { caly = CALY_SZKIC, neony = true 
   // 2. kreski: kontury brył (w szkicu) i linie perspektywy wzdłuż ulic
   const los = losowe(20261211);
   const matKresek = new THREE.ShaderMaterial({
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uKolor: { value: p0.kreska.clone() }, uKrycie: { value: KOLORY.krycie }, uGrubosc: { value: KOLORY.grubosc }, uMglaMax: { value: 1 }, uWysokosc: { value: 900 }, uDosun: { value: 1 } }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uKolor: { value: p0.kreska.clone() }, uKrycie: { value: KOLORY.krycie }, uGrubosc: { value: KOLORY.grubosc }, uMglaMax: { value: 1 }, uWysokosc: { value: 900 }, uDosun: { value: 1 }, uCienAut: { value: 1 - (p0.swiatla ?? 0) } }]),
     vertexShader: KRESKA_VERT,
     fragmentShader: KRESKA_FRAG,
     transparent: true,
@@ -786,7 +792,7 @@ export function naszkicuj(scena, szyldy = [], { caly = CALY_SZKIC, neony = true 
   const wysokoscObrazu = (renderer) => { uWysokosc.value = Math.max(1, renderer.getSize(rozmiarObrazu).y); };
   // kontury brył tła: ten sam shader i kolor (wspólny uniform), mgła z limitem (tło blade, ale narysowane)
   const matKresekTla = matKresek.clone();
-  Object.assign(matKresekTla.uniforms, wspolne, { uKolor: matKresek.uniforms.uKolor, uMglaMax: { value: MGLA_KRESEK_TLA }, uWysokosc, uDosun: matKresek.uniforms.uDosun });
+  Object.assign(matKresekTla.uniforms, wspolne, { uKolor: matKresek.uniforms.uKolor, uMglaMax: { value: MGLA_KRESEK_TLA }, uWysokosc, uDosun: matKresek.uniforms.uDosun, uCienAut: matKresek.uniforms.uCienAut });
   const kreskiGrupa = new THREE.Group();
   kreskiGrupa.name = 'szkic-kreski';
   kreskiGrupa.userData.bezOdbicia = true; // cienkich kresek w mokrym asfalcie i tak nie widać, a to drugi przebieg
@@ -934,13 +940,14 @@ export function naszkicuj(scena, szyldy = [], { caly = CALY_SZKIC, neony = true 
     const noweKreski = [], noweKreskiTla = [];
     scena.traverse((o) => {
       // rysunek detali przypięty do rzeczy (taksówka, latarnia w ulica.js): odcinki w układzie obiektu, w świat raz
-      if (o.userData.kreskiSzkicu && !obejrzane.has(o) && !osobno(o) && o.userData.jedzie) {
+      if (o.userData.kreskiSzkicu && !obejrzane.has(o) && !osobno(o) && (o.userData.jedzie || o.userData.rysunekOsobno)) {
         // jadąca taksówka (src/jazda.js): rysunek w układzie auta, osobna siatka obok niej (shader kresek bierze
         // modelMatrix); jazda.js przestawia ją razem z autem (userData.kreskiJazdy), a samo auto ma tylko swoje części
         obejrzane.add(o);
         const lok = o.userData.kreskiSzkicu.map(([ax, ay, az, bx, by, bz, g = 0.016, j = 0.75]) => ({ a: new THREE.Vector3(ax, ay, az), b: new THREE.Vector3(bx, by, bz), grubosc: g, jasnosc: j, zawsze: 2 }));
         const linie = new THREE.Mesh(geometriaKresek(lok, los), matKresek);
         linie.name = 'kreski-jazdy';
+        linie.userData.czescJazdy = true; // test_jazda.mjs: rysunek należy do auta
         linie.userData.bezOdbicia = true;
         linie.frustumCulled = false;
         linie.onBeforeRender = wysokoscObrazu;
@@ -1058,7 +1065,7 @@ export function naszkicuj(scena, szyldy = [], { caly = CALY_SZKIC, neony = true 
     const pracuj = () => {
       const t = performance.now();
       if (!t0Rozlania.start) t0Rozlania.start = t;
-      const paczka = rozlew.krok(BUDZET_DETALI_MS);
+      const paczka = rozlew.krok(detale.budzetMs || BUDZET_DETALI_MS);
       if (paczka) {
         const t2 = performance.now();
         przyjmij(paczka);
@@ -1139,6 +1146,7 @@ export function naszkicuj(scena, szyldy = [], { caly = CALY_SZKIC, neony = true 
     matKabli.color.copy(kolorKabli(p));
     uTusz.value.copy(p.tusz);
     matKresek.uniforms.uKolor.value.copy(p.kreska);
+    matKresek.uniforms.uCienAut.value = 1 - (p.swiatla ?? 0); // cień taksówek gaśnie, gdy zapalają się witryny
     tusz.copy(p.tusz).multiplyScalar(1.3);
     matPapier.color.copy(p.papier).multiplyScalar(1.15 + (1.04 - 1.15) * p.papierDnia);
     for (const k of sladyTaksowki.values()) kolorTaksowki(k);

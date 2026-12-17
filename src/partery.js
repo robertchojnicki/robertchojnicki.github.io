@@ -16,6 +16,14 @@
 // Pominięte: witryny projektów (MIEJSCA z src/witryny.js) z zapasem, narożnik między AKITARA a rogiem ulic, który
 // z punktu startowego leży na drodze wzroku do jej witryny, zaułki i fronty dalej niż ok. 60 m (mgła). Na budynku
 // z witrynami projektów (odcinki „cicho”) stoją tylko rolety i półrolety.
+//
+// Mniej powtarzalnie (zgłoszenie #64): dwanaście rodzajów otwartych sklepów (także pralnia, fryzjer, buty, zabawki),
+// każdy w dwóch układach wnętrza (prosto i w lustrze: wnętrza bez napisów, więc odbicie wygląda naturalnie), rolety
+// w trzech wzorach (graffiti bez liter, naklejki, numery) i półrolety w dwóch (do połowy, nisko), kasetony z 58 napisami
+// w trzech stylach (kredka, kolorowy napis na papierze, kolorowy napis na tuszu), 10 tabliczek wejść, markizy w trzech wzorach i dziewięć
+// rodzajów rzeczy na chodniku. Przydział (rozplanuj) idzie od sklepów najbliższych punktu startowego kamery i karze
+// powtórki wśród sklepów, które z niego widać w jednym kadrze (kąt do 100 stopni, do 62 m), mniej wśród bliskich
+// sobie; sąsiednie sklepy zawsze różne. Sprawdza narzedzia/test_partery.mjs, część „widok”.
 import * as THREE from 'three';
 import { paleta, naZmiane, mieszajUniformy } from './motyw.js';
 
@@ -65,20 +73,37 @@ const KASETON = 0.62; // wysokość kasetonu
 const GORA = OTWOR + KASETON; // 2,92 nad podłogą: pod nawisami i markizami modelu (ok. 3,3 m)
 const FILAR = 0.3;
 
-// Rodzaje sklepów: kafel wnętrza w atlasie, napisy szyldów, co stoi na chodniku, waga losowania.
+// Rodzaje sklepów: napisy szyldów (każdy napis tylko w jednym rodzaju), co może stać na chodniku (null: nic),
+// waga losowania, wzory (rolety: osobne kafle); wnętrza otwartych sklepów mają układ prosto albo w lustrze.
+const ZAMKNIETE = ['五金', '眼鏡', '電器', '文具', '鎖匙', '印刷', '裁縫', '花店', '傢俬', '錶帶']; // szyldy nad roletami
 const RODZAJE = {
-  jadlodajnia: { napisy: ['燒臘飯店', '粥麵小館', '雲吞麵', '點心', '車仔麵'], chodnik: 'stolki', waga: 3 },
-  herbaciarnia: { napisy: ['茶餐廳', '冰室', '涼茶'], chodnik: 'tablica', waga: 2 },
-  sklep: { napisy: ['士多', '便利店', '海味', '雜貨'], chodnik: 'lodowka', waga: 3 },
-  apteka: { napisy: ['藥房', '參茸藥行', '化妝品'], chodnik: 'pudla', waga: 2 },
-  zloto: { napisy: ['金行', '鐘錶', '珠寶'], chodnik: null, waga: 1.5 },
-  owoce: { napisy: ['生果', '菜檔'], chodnik: 'skrzynki', waga: 1.5 },
-  telefony: { napisy: ['電話', '手機配件'], chodnik: 'tablica', waga: 1.5 },
-  piekarnia: { napisy: ['餅店', '麵包'], chodnik: null, waga: 1.2 },
-  roleta: { napisy: ['五金', '眼鏡', '髮型屋', '洗衣'], chodnik: 'pudla', waga: 3 },
-  polroleta: { napisy: ['電器', '文具'], chodnik: null, waga: 1.2 },
-  wejscie: { napisy: ['興隆大廈', '富華樓', '永安大廈', '新興樓'], chodnik: null, waga: 0 }, // wąskie, między sklepami
+  jadlodajnia: { napisy: ['燒臘飯店', '粥麵小館', '雲吞麵', '車仔麵'], chodnik: ['stolki', 'tablica', 'zamrazarka'], waga: 2 },
+  herbaciarnia: { napisy: ['茶餐廳', '冰室', '涼茶', '咖啡室'], chodnik: ['tablica', 'stolki', 'lodowka'], waga: 1.5 },
+  sklep: { napisy: ['士多', '便利店', '海味', '雜貨'], chodnik: ['lodowka', 'zamrazarka', 'pudla', 'skrzynki'], waga: 1.5 },
+  apteka: { napisy: ['藥房', '參茸藥行', '化妝品', '中西藥'], chodnik: ['pudla', 'stojak', 'tablica'], waga: 1.3 },
+  zloto: { napisy: ['金行', '鐘錶', '珠寶', '金舖'], chodnik: [null], waga: 1 },
+  owoce: { napisy: ['生果', '菜檔', '鮮果', '果欄'], chodnik: ['skrzynki', 'pudla'], waga: 1.2 },
+  telefony: { napisy: ['電話', '手機配件', '數碼', '電訊'], chodnik: ['stojak', 'tablica'], waga: 1.2 },
+  piekarnia: { napisy: ['餅店', '麵包', '西餅', '餅家'], chodnik: ['tablica', null], waga: 1.2 },
+  pralnia: { napisy: ['洗衣', '乾洗', '洗衣舖', '洗熨'], chodnik: ['stojak', 'pudla'], waga: 1 },
+  fryzjer: { napisy: ['髮型屋', '理髮', '髮廊', '飛髮'], chodnik: ['slupek', 'doniczki'], waga: 1 },
+  buty: { napisy: ['鞋店', '波鞋', '皮鞋', '鞋城'], chodnik: ['stojak', 'pudla'], waga: 1 },
+  zabawki: { napisy: ['玩具', '模型', '精品', '玩具店'], chodnik: ['stojak', 'skrzynki', 'pudla'], waga: 1 },
+  roleta: { napisy: ZAMKNIETE, wzory: ['graffiti', 'naklejki', 'numery'], chodnik: ['pudla', 'doniczki', null], waga: 2.2 },
+  polroleta: { napisy: ZAMKNIETE, wzory: ['pol', 'nisko'], chodnik: ['pudla', 'doniczki', null], waga: 1.2 },
+  // wąskie, między sklepami; tabliczka z nazwą budynku (w atlasie pół wysokości napisu sklepu)
+  wejscie: { napisy: ['興隆大廈', '富華樓', '永安大廈', '新興樓', '華豐大廈', '美景樓', '康樂樓', '好景大廈', '金城大廈', '同德樓'], chodnik: [null], waga: 0 },
 };
+const NIE_W_LUSTRZE = ['numery']; // wzory z cyframi: odbite byłyby czytane wspak
+// układy wnętrza rodzaju: otwarte sklepy i wejścia prosto albo w lustrze; rolety: wzór (i lustro, gdy bez cyfr)
+function uklady(rodzaj) {
+  const wzory = RODZAJE[rodzaj].wzory;
+  if (!wzory) return ['prosto', 'lustro'];
+  return wzory.flatMap((w) => (NIE_W_LUSTRZE.includes(w) ? [w] : [w, w + '-lustro']));
+}
+// kafel wnętrza w atlasie dla rodzaju i układu
+const kafelWnetrza = (rodzaj, uklad) => (RODZAJE[rodzaj].wzory ? rodzaj + '-' + uklad.replace(/-lustro$/, '') : rodzaj);
+const MARKIZY = ['pasy', 'waskie', 'gladka'];
 // odcienie kasetonów (stopnie): czerwony, żółty, niebieski, zielony, różowy, pomarańczowy, turkus
 const ODCIENIE = [356, 46, 214, 140, 322, 24, 182];
 const SZARY = ODCIENIE.length; // dodatkowy kolor szyldu: szarość papieru i tuszu (odcinki „cicho”)
@@ -96,11 +121,15 @@ function losowe(ziarno) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// ATLAS: 2048 x 1536 (na telefonie połowa). Kafle w stałych miejscach (wiersze).
-const ATLAS_W = 2048, ATLAS_H = 1536;
-const FRONT_W = 512, FRONT_H = 272; // wnętrze 4,4 m x 2,14 m (węższy sklep bierze środek kafla)
+// ATLAS: 2048 x 2048 (na telefonie połowa). Kafle w stałych miejscach: pięć wierszy wnętrz (17 kafli, wejście
+// i drobne kafle), pod nimi miejsca na 64 napisy kasetonów (8 w wierszu; tabliczka wejścia zajmuje pół miejsca).
+const ATLAS_W = 2048, ATLAS_H = 2048;
+const FRONT_W = 512, FRONT_H = 272; // wnętrze 4,4 m x 2,14 m (węższy sklep bierze wycinek kafla)
 const SZEROKOSC_KAFLA = 4.4; // metry, które obejmuje kafel wnętrza
-const NAPIS_W = 512, NAPIS_H = 76;
+const NAPIS_W = 256, NAPIS_H = 76; // sam napis (1,95 m kasetonu); reszta kasetonu: kafel tła w stylu napisu
+const NAPIS_Y = 5 * FRONT_H + 8;
+const NAPIS_SZER = (0.58 * NAPIS_W) / NAPIS_H; // metry napisu na kasetonie (wysokość kasetonu 0,58 m)
+const STYL_NAPISU = new Map(); // napis -> styl kasetonu (0 kredka, 1 kolor na papierze, 2 kolor na tuszu)
 const KAFLE = new Map(); // nazwa -> { x, y, w, h, rysuj }
 function kafel(nazwa, x, y, w, h, rysuj) { KAFLE.set(nazwa, { x, y, w, h, rysuj }); }
 
@@ -200,16 +229,22 @@ function lodowkaRys(p, x, y, w, h, los) {
     }
   }
 }
-function plakat(p, x, y, w, h, los, napis) {
+function plakat(p, x, y, w, h, los) {
   p.farba('a', 0.65).wypelnij(x, y, w, h * 0.3);
   p.farba('t', 1).grubosc(1.6).prost(x, y, w, h);
-  if (napis) p.farba('t', 1).tekst(napis, x + w / 2, y + h * 0.15, Math.min(w / napis.length, h * 0.24));
   for (let yy = y + h * 0.4; yy < y + h - 6; yy += 8) p.farba('t', 0.6).grubosc(1).linia(x + 5, yy, x + 5 + (w - 10) * (0.5 + los() * 0.5), yy, 0.2);
 }
 
+// blacha falista rolety od y0 do y1 i kłódka
+function blacha(p, w, y0, y1) {
+  for (let y = y0 + 6; y < y1; y += 9) p.farba('t', Math.round((y - y0 - 6) / 9) % 2 ? 0.35 : 0.7).grubosc(1.2).linia(0, y, w, y, 0.3);
+}
+function klodka(p, x, y) { p.farba('t', 1).grubosc(2).prost(x - 8, y, 16, 14).kolo(x, y - 2, 6); }
+
 function zdefiniujKafle() {
   const F = (i) => [(i % 4) * FRONT_W, Math.floor(i / 4) * FRONT_H];
-  // 1. jadłodajnia: menu ze zdjęciami potraw na ścianie, lada z garnkami, wiszące pieczenie
+  // Wnętrza bez napisów (układ w lustrze odbija kafel). 1. jadłodajnia: menu ze zdjęciami potraw, lada z garnkami,
+  // wiszące pieczenie
   kafel('jadlodajnia', ...F(0), FRONT_W, FRONT_H, (p, w, h, los) => {
     tloWnetrza(p, w, h, { swiatlo: 0.6 });
     for (let i = 0; i < 10; i++) { // menu: kartki ze zdjęciami
@@ -235,7 +270,7 @@ function zdefiniujKafle() {
   // 2. herbaciarnia (cha chaan teng): stoliki, krzesła, tablice z menu po bokach, zegar
   kafel('herbaciarnia', ...F(1), FRONT_W, FRONT_H, (p, w, h, los) => {
     tloWnetrza(p, w, h, { swiatlo: 0.55 });
-    for (const x of [16, w - 76]) plakat(p, x, 34, 60, 110, los, '餐');
+    for (const x of [16, w - 76]) plakat(p, x, 34, 60, 110, los);
     p.farba('t', 1).grubosc(1.6).kolo(w / 2, 56, 16).linia(w / 2, 56, w / 2, 46, 0.1).linia(w / 2, 56, w / 2 + 9, 58, 0.1);
     for (let i = 0; i < 4; i++) { // stoliki z krzesłami
       const x = 70 + i * 100;
@@ -253,22 +288,22 @@ function zdefiniujKafle() {
     regal(p, 306, 30, 190, 210, los, 6, 0.5);
     p.farba('t', 1).grubosc(1.8).prost(150, 200, 60, 40).prost(160, 170, 44, 30); // kartony
   });
-  // 4. apteka i kosmetyki: drobne pudełka na regałach, krzyż, plakaty
+  // 4. apteka i kosmetyki: drobne pudełka na regałach, krzyż, plakat
   kafel('apteka', ...F(3), FRONT_W, FRONT_H, (p, w, h, los) => {
     tloWnetrza(p, w, h, { swiatlo: 0.7, plytki: false });
     regal(p, 14, 30, 150, 150, los, 6, 0.3);
     regal(p, 348, 30, 150, 150, los, 6, 0.3);
     p.farba('a', 0.85).wypelnij(w / 2 - 12, 40, 24, 64).wypelnij(w / 2 - 32, 60, 64, 24); // krzyż
     p.farba('t', 1).grubosc(1.6).prost(w / 2 - 32, 40, 64, 64);
-    plakat(p, 190, 120, 130, 50, los, '特價');
+    plakat(p, 190, 120, 130, 50, los);
     lada(p, 20, 190, w - 40, 50);
     p.farba('s', 0.3).wypelnij(24, 194, w - 48, 8);
   });
-  // 5. złoto i zegarki: jasne gabloty, naszyjniki, lustra
+  // 5. złoto i zegarki: jasne gabloty, czerwona ściana z kołami (monety), lustra
   kafel('zloto', ...F(4), FRONT_W, FRONT_H, (p, w, h) => {
     tloWnetrza(p, w, h, { swiatlo: 0.85, plytki: false });
-    p.farba('a', 0.35).wypelnij(0, 30, w, 70); // czerwona ściana z napisem
-    p.farba('t', 1).tekst('足金', w / 2, 66, 44);
+    p.farba('a', 0.35).wypelnij(0, 30, w, 70);
+    for (let x = 40; x < w; x += 72) p.farba('t', 0.9).grubosc(1.6).kolo(x, 65, 22).kolo(x, 65, 14);
     for (let i = 0; i < 4; i++) { // gabloty
       const x = 14 + i * 124;
       p.farba('s', 0.3).wypelnij(x, 130, 112, 70);
@@ -289,7 +324,7 @@ function zdefiniujKafle() {
       if (los() < 0.4) p.farba('s', 0.3).wypelnij(x + 20, y - 12, 30, 14).farba('t', 0.9).prost(x + 20, y - 12, 30, 14, 0.2);
     }
   });
-  // 7. telefony: plakaty z telefonami, gablota, naklejki SIM
+  // 7. telefony: plakaty z telefonami, gablota, telefony na ladzie
   kafel('telefony', ...F(6), FRONT_W, FRONT_H, (p, w, h) => {
     tloWnetrza(p, w, h, { swiatlo: 0.75, plytki: false });
     for (let i = 0; i < 4; i++) { // plakaty z telefonami
@@ -301,7 +336,7 @@ function zdefiniujKafle() {
     lada(p, 20, 170, w - 40, 70);
     for (let x = 40; x < w - 60; x += 40) p.farba('t', 1).grubosc(1.4).prost(x, 150, 18, 30); // telefony na ladzie
   });
-  // 8. piekarnia: tace z bułkami w gablocie, ciasta
+  // 8. piekarnia: tace z bułkami w gablocie
   kafel('piekarnia', ...F(7), FRONT_W, FRONT_H, (p, w, h) => {
     tloWnetrza(p, w, h, { swiatlo: 0.7 });
     for (let rz = 0; rz < 3; rz++) {
@@ -311,31 +346,146 @@ function zdefiniujKafle() {
     }
     p.farba('t', 1).grubosc(2.2).prost(10, 50, w - 20, 182);
   });
-  // 9. roleta: blacha falista, kłódka, naklejki i bazgroły
-  kafel('roleta', ...F(8), FRONT_W, FRONT_H, (p, w, h, los) => {
-    for (let y = 6; y < h; y += 9) p.farba('t', y % 18 ? 0.35 : 0.7).grubosc(1.2).linia(0, y, w, y, 0.3);
-    p.farba('t', 1).grubosc(2.4).linia(0, h - 10, w, h - 10, 0.4);
-    for (let i = 0; i < 5; i++) { // naklejki
-      const x = 20 + los() * (w - 70), y = 30 + los() * (h - 110);
-      p.farba('a', 0.5).wypelnij(x, y, 26 + los() * 20, 18 + los() * 16);
-      p.farba('t', 0.9).grubosc(1).prost(x, y, 26, 18, 0.3);
+  // 9. pralnia: pralki w dwóch piętrach, drążek z ubraniami w foliach, lada
+  kafel('pralnia', ...F(8), FRONT_W, FRONT_H, (p, w, h, los) => {
+    tloWnetrza(p, w, h, { swiatlo: 0.65 });
+    for (let rz = 0; rz < 2; rz++) for (let i = 0; i < 3; i++) {
+      const x = 14 + i * 74, y = 64 + rz * 88;
+      p.farba('t', 1).grubosc(2).prost(x, y, 66, 82);
+      p.farba('s', 0.35).kolo(x + 33, y + 46, 22, true).farba('t', 1).grubosc(1.6).kolo(x + 33, y + 46, 22).kolo(x + 33, y + 46, 14);
+      p.farba('a', 0.6).wypelnij(x + 6, y + 8, 20, 8);
     }
-    p.farba('t', 0.8).grubosc(2);
-    for (let i = 0; i < 3; i++) { // bazgroły
-      let x = 60 + los() * (w - 120), y = 120 + los() * 80;
-      for (let k = 0; k < 6; k++) { const nx = x + 10 + los() * 16, ny = y + (los() - 0.5) * 30; p.linia(x, y, nx, ny, 1); x = nx; y = ny; }
+    p.farba('t', 1).grubosc(2).linia(250, 40, w - 14, 40, 0.3);
+    for (let x = 262; x < w - 30; x += 22 + los() * 8) {
+      const hh = 70 + los() * 70;
+      p.farba('t', 0.9).grubosc(1.2).linia(x + 9, 40, x + 9, 50, 0.1);
+      if (los() < 0.65) p.farba('a', 0.35 + los() * 0.45).wypelnij(x, 50, 18, hh);
+      p.farba('t', 0.9).grubosc(1.2).prost(x, 50, 18, hh, 0.3);
     }
-    p.farba('t', 1).grubosc(2).prost(w / 2 - 8, h - 30, 16, 14).kolo(w / 2, h - 32, 6); // kłódka
+    lada(p, 250, 206, w - 264, 36);
   });
-  // 10. pół-roleta: roleta do połowy, pod nią światło i towar
-  kafel('polroleta', ...F(9), FRONT_W, FRONT_H, (p, w, h, los) => {
+  // 10. fryzjer: lustra z półkami, fotele, kafelki na podłodze
+  kafel('fryzjer', ...F(9), FRONT_W, FRONT_H, (p, w, h) => {
+    tloWnetrza(p, w, h, { swiatlo: 0.7, plytki: false });
+    for (let i = 0; i < 3; i++) {
+      const x = 30 + i * 158;
+      p.farba('s', 0.45).wypelnij(x, 40, 100, 86);
+      p.farba('t', 1).grubosc(2).prost(x, 40, 100, 86);
+      p.farba('t', 0.45).grubosc(1).linia(x + 14, 50, x + 40, 76, 0.2).linia(x + 26, 50, x + 62, 86, 0.2); // odblask
+      p.farba('t', 0.9).grubosc(1.4).prost(x + 8, 130, 84, 8, 0.2); // półka
+      for (let k = 0; k < 4; k++) p.farba('a', 0.7).wypelnij(x + 14 + k * 18, 118, 8, 12); // butelki
+      p.farba('a', 0.55).wypelnij(x + 22, 176, 56, 30); // fotel
+      p.farba('t', 1).grubosc(2).prost(x + 22, 152, 56, 54).linia(x + 50, 206, x + 50, 236, 0.2).linia(x + 30, 238, x + 70, 238, 0.2);
+    }
+    p.farba('t', 0.4).grubosc(1);
+    for (let x = 0; x < w; x += 24) p.linia(x, 244, x + 12, 272, 0.2);
+  });
+  // 11. buty: ściana z ukośnymi półkami i butami, ławeczka, stos pudełek
+  kafel('buty', ...F(10), FRONT_W, FRONT_H, (p, w, h, los) => {
+    tloWnetrza(p, w, h, { swiatlo: 0.65, plytki: false });
+    for (let rz = 0; rz < 5; rz++) {
+      const y = 40 + rz * 34;
+      p.farba('t', 0.9).grubosc(1.6).linia(14, y + 24, w - 14, y + 18, 0.3);
+      for (let x = 22; x < w - 44; x += 40 + los() * 10) {
+        if (los() < 0.6) p.farba('a', 0.45 + los() * 0.45).wypelnij(x + 2, y + 8, 26, 12);
+        p.farba('t', 1).grubosc(1.4).linia(x, y + 20, x + 30, y + 20, 0.2).linia(x, y + 20, x + 2, y + 6, 0.3)
+          .linia(x + 2, y + 6, x + 14, y + 10, 0.3).linia(x + 14, y + 10, x + 30, y + 16, 0.3);
+      }
+    }
+    p.farba('t', 1).grubosc(2).prost(150, 222, 150, 16).linia(160, 238, 160, 262, 0.2).linia(290, 238, 290, 262, 0.2);
+    for (let i = 0; i < 4; i++) p.farba('t', 1).grubosc(1.6).prost(380 - i * 3, 248 - i * 20, 72, 20, 0.3);
+  });
+  // 12. zabawki: wiszące piłki, regały z kolorowymi pudełkami, pluszak
+  kafel('zabawki', ...F(11), FRONT_W, FRONT_H, (p, w, h, los) => {
+    tloWnetrza(p, w, h, { swiatlo: 0.7, plytki: false });
+    for (let x = 34; x < w; x += 64) {
+      const y = 34 + los() * 18;
+      p.farba('t', 0.8).grubosc(1).linia(x, 0, x, y - 12, 0.2);
+      p.farba('a', 0.7).kolo(x, y, 12, true).farba('t', 1).grubosc(1.4).kolo(x, y, 12);
+    }
+    for (let rz = 0; rz < 3; rz++) {
+      const y = 126 + rz * 46;
+      for (let x = 14; x < w - 110; x += 40 + los() * 18) {
+        const hh = 22 + los() * 18, ww = 30 + los() * 12;
+        if (los() < 0.75) p.farba('a', 0.45 + los() * 0.45).wypelnij(x, y - hh, ww, hh);
+        p.farba('t', 1).grubosc(1.3).prost(x, y - hh, ww, hh, 0.3);
+      }
+      p.farba('t', 0.9).grubosc(1.6).linia(10, y, w - 100, y, 0.3);
+    }
+    p.farba('a', 0.5).kolo(w - 52, 226, 22, true).kolo(w - 52, 192, 15, true);
+    p.farba('t', 1).grubosc(1.8).kolo(w - 52, 226, 22).kolo(w - 52, 192, 15).kolo(w - 64, 180, 5).kolo(w - 40, 180, 5);
+  });
+  // 13-15. rolety: graffiti (bez liter i nicków: bąble, strzałka, gwiazdki), naklejki i ogłoszenia, numer
+  kafel('roleta-graffiti', ...F(12), FRONT_W, FRONT_H, (p, w, h, los) => {
+    blacha(p, w, 0, h);
+    p.farba('t', 1).grubosc(2.4).linia(0, h - 10, w, h - 10, 0.4);
+    const g = p.g;
+    for (let i = 0; i < 4; i++) {
+      const cx = 66 + i * 112 + p.r(14), cy = 140 + p.r(26), r = 30 + los() * 14;
+      g.beginPath();
+      for (let k = 0; k <= 16; k++) {
+        const a = (k / 16) * Math.PI * 2, rr = r * (0.78 + 0.3 * Math.sin(a * 3 + i * 1.7));
+        const x = cx + Math.cos(a) * rr * 1.35, y = cy + Math.sin(a) * rr;
+        k ? g.lineTo(x, y) : g.moveTo(x, y);
+      }
+      g.closePath();
+      p.farba('a', 0.55 + los() * 0.35);
+      g.fill();
+      p.farba('t', 1).grubosc(3);
+      g.stroke();
+      p.farba('a', 0.6).grubosc(2.5).linia(cx + p.r(18), cy + r * 0.8, cx + p.r(18), cy + r + 16 + los() * 34, 0.3); // zaciek
+    }
+    p.farba('t', 0.9).grubosc(3).linia(40, 62, 220, 48, 1).linia(220, 48, 202, 36, 0.3).linia(220, 48, 204, 62, 0.3);
+    for (let i = 0; i < 3; i++) {
+      const x = 290 + los() * 190, y = 40 + los() * 40;
+      p.farba('a', 0.85).grubosc(2);
+      for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 4; p.linia(x - Math.cos(a) * 10, y - Math.sin(a) * 10, x + Math.cos(a) * 10, y + Math.sin(a) * 10, 0.2); }
+    }
+    klodka(p, w / 2, h - 30);
+  });
+  kafel('roleta-naklejki', ...F(13), FRONT_W, FRONT_H, (p, w, h, los) => {
+    blacha(p, w, 0, h);
+    p.farba('t', 1).grubosc(2.4).linia(0, h - 10, w, h - 10, 0.4);
+    for (let i = 0; i < 16; i++) {
+      const ww = 24 + los() * 46, hh = 18 + los() * 40, x = 10 + los() * (w - ww - 20), y = 14 + los() * (h - hh - 60);
+      p.farba('s', 0.25).wypelnij(x, y, ww, hh);
+      if (los() < 0.6) p.farba('a', 0.35 + los() * 0.45).wypelnij(x, y, ww, hh * (0.3 + los() * 0.4));
+      p.farba('t', 0.9).grubosc(1.1).prost(x, y, ww, hh, 0.3);
+      for (let yy = y + hh * 0.6; yy < y + hh - 4; yy += 5) p.farba('t', 0.5).grubosc(0.8).linia(x + 3, yy, x + 3 + (ww - 6) * (0.4 + los() * 0.6), yy, 0.1);
+    }
+    klodka(p, w * 0.3, h - 30);
+    klodka(p, w * 0.7, h - 30);
+  });
+  kafel('roleta-numery', ...F(14), FRONT_W, FRONT_H, (p, w, h, los) => {
+    blacha(p, w, 0, h);
+    p.farba('a', 0.55).wypelnij(0, h - 52, w, 24); // pas koloru u dołu
+    p.farba('t', 1).grubosc(2.4).linia(0, h - 10, w, h - 10, 0.4);
+    p.farba('t', 0.85).tekst(String(10 + Math.floor(los() * 80)), w * 0.32, 112, 128);
+    p.farba('a', 0.8).tekst(String(2 + Math.floor(los() * 7)), w * 0.74, 92, 76);
+    p.farba('t', 0.7).grubosc(1.6).prost(w * 0.6, 150, 120, 46, 0.4); // tabliczka z cyframi kreskami
+    for (let k = 0; k < 3; k++) p.farba('t', 0.6).grubosc(1).linia(w * 0.6 + 10, 162 + k * 10, w * 0.6 + 104, 162 + k * 10, 0.2);
+    klodka(p, w / 2, h - 30);
+  });
+  // 16-17. półrolety: do połowy (pod nią światło i towar) i nisko (wąski pas światła, pudła)
+  kafel('polroleta-pol', ...F(15), FRONT_W, FRONT_H, (p, w, h, los) => {
     p.farba('s', 0.6).wypelnij(0, h * 0.5, w, h * 0.5);
     regal(p, 20, h * 0.5, w - 40, h * 0.5 - 4, los, 3, 0.5);
-    for (let y = 6; y < h * 0.5; y += 9) p.farba('t', y % 18 ? 0.35 : 0.7).grubosc(1.2).linia(0, y, w, y, 0.3);
+    blacha(p, w, 0, h * 0.5);
     p.farba('t', 1).grubosc(2.6).linia(0, h * 0.5, w, h * 0.5, 0.3);
   });
-  // 11. wejście do budynku (kafel 1,8 m): krata, skrzynki na listy, schody, lampka
-  kafel('wejscie', ...F(10), 210, FRONT_H, (p, w, h) => {
+  kafel('polroleta-nisko', ...F(16), FRONT_W, FRONT_H, (p, w, h, los) => {
+    p.farba('s', 0.6).wypelnij(0, h * 0.74, w, h * 0.26);
+    for (let x = 24; x < w - 50; x += 64 + los() * 40) {
+      if (los() < 0.5) p.farba('a', 0.5).wypelnij(x, h - 36, 44, 30);
+      p.farba('t', 1).grubosc(1.6).prost(x, h - 36, 44, 30, 0.3);
+    }
+    blacha(p, w, 0, h * 0.74);
+    p.farba('a', 0.5).wypelnij(w * 0.62, 50, 60, 40);
+    p.farba('t', 0.9).grubosc(1.2).prost(w * 0.62, 50, 60, 40, 0.3);
+    p.farba('t', 1).grubosc(2.6).linia(0, h * 0.74, w, h * 0.74, 0.3);
+  });
+  // wejście do budynku (kafel 1,8 m): krata, skrzynki na listy, schody, lampka
+  kafel('wejscie', ...F(17), 210, FRONT_H, (p, w, h) => {
     p.farba('s', 0.35).wypelnij(0, 0, w, h);
     p.farba('t', 0.6).kreskuj(0, 0, w, h, 14);
     for (let i = 0; i < 6; i++) p.farba('t', 1).grubosc(1.8).linia(20, h - 20 - i * 26, w - 20, h - 40 - i * 26, 0.3); // schody
@@ -344,37 +494,100 @@ function zdefiniujKafle() {
     p.farba('t', 1).grubosc(2);
     for (let x = 8; x < w; x += 18) p.linia(x, 0, x, h, 0.2); // krata
   });
-  // napisy na kasetonach: tło kolorem szyldu, napis tuszem, mały podpis
-  const napisy = [...new Set(Object.values(RODZAJE).flatMap((r) => r.napisy))];
-  napisy.forEach((napis, i) => {
-    const x = (i % 4) * NAPIS_W, y = 3 * FRONT_H + 8 + Math.floor(i / 4) * NAPIS_H;
-    kafel('napis:' + napis, x, y, NAPIS_W, NAPIS_H, (p, w, h) => {
-      // kaseton jak kolorowa kredka: wypełnienie z kreskowaniem po skosie w tym samym kolorze
-      p.farba('a', 0.38).wypelnij(0, 0, w, h);
-      p.farba('a', 0.35).grubosc(2).kreskuj(0, 0, w, h, 9);
-      const px = Math.min(52, 200 / napis.length);
-      p.farba('t', 1).tekst(napis, w / 2, h * 0.42, px);
-      p.farba('t', 0.6).grubosc(1).linia(w / 2 - 90, h - 12, w / 2 + 90, h - 12, 0.3);
+  // napisy kasetonów (256 x 76) w trzech stylach na zmianę: 0 kredka (kolor szyldu kreskowany, napis tuszem),
+  // 1 kolorowy napis na papierze, 2 kolorowy napis na tuszu
+  // (tabliczki wejść do budynków: dwie w miejscu jednego napisu)
+  const napisy = [...new Set(Object.entries(RODZAJE).filter(([n]) => n !== 'wejscie').flatMap(([, r]) => r.napisy))];
+  const tabliczki = RODZAJE.wejscie.napisy;
+  if (napisy.length + Math.ceil(tabliczki.length / 2) > 64) throw new Error('partery: za duzo napisow na atlas'); // bez polskich liter: tekst w kodzie strony
+  const miejsce = (i) => [(i % 8) * NAPIS_W, NAPIS_Y + Math.floor(i / 8) * (NAPIS_H + 4)];
+  [...napisy.map((n, i) => [n, ...miejsce(i), NAPIS_H]),
+    ...tabliczki.map((n, j) => { const [x, y] = miejsce(napisy.length + (j >> 1)); return [n, x, y + (j % 2) * (NAPIS_H / 2 + 2), NAPIS_H / 2 - 2]; }),
+  ].forEach(([napis, x, y, wys], i) => {
+    const styl = i % 3;
+    STYL_NAPISU.set(napis, styl);
+    kafel('napis:' + napis, x, y, NAPIS_W, wys, (p, w, h) => {
+      const px = Math.min(h * 0.68, 212 / napis.length);
+      if (styl === 0) {
+        p.farba('a', 0.38).wypelnij(0, 0, w, h);
+        p.farba('a', 0.35).grubosc(2).kreskuj(0, 0, w, h, 9);
+        p.farba('t', 1).tekst(napis, w / 2, h * 0.46, px);
+      } else if (styl === 1) {
+        p.farba('a', 1).tekst(napis, w / 2, h * 0.46, px);
+        p.farba('t', 0.7).grubosc(1.2).linia(w / 2 - 80, h - 5, w / 2 + 80, h - 5, 0.3);
+      } else {
+        p.farba('t', 0.85).wypelnij(0, 0, w, h);
+        // napis zastępuje tusz kolorem szyldu (source-over); farba('a') dodaje kanały, więc tusz zostałby pod napisem
+        p.g.globalCompositeOperation = 'source-over';
+        p.g.fillStyle = 'rgb(0,240,0)';
+        p.tekst(napis, w / 2, h * 0.46, px);
+      }
     });
   });
-  // drobne kafle (w wolnym miejscu trzeciego wiersza wnętrz): markiza w pasy, lodówka z napojami, skrzynka owoców,
-  // tablica z menu, pusty papier
-  const xd = 1240, yd = 2 * FRONT_H + 8;
-  kafel('markiza', xd, yd, 256, 64, (p, w, h) => {
+  // drobne kafle (obok wejścia w piątym wierszu wnętrz): markizy, rzeczy na chodniku, tła kasetonów, pusty papier
+  const yd = 4 * FRONT_H + 8;
+  kafel('markiza-pasy', 740, yd, 256, 64, (p, w, h) => {
     for (let x = 0; x < w; x += 32) p.farba('a', 0.6).wypelnij(x, 0, 16, h);
     p.farba('t', 1).grubosc(2).linia(0, h - 4, w, h - 4, 0.3);
   });
-  kafel('lodowka', xd + 264, yd, 96, 192, (p, w, h, los) => lodowkaRys(p, 2, 2, w - 4, h - 4, los));
-  kafel('skrzynka', xd + 368, yd, 128, 64, (p, w, h) => {
+  kafel('markiza-waskie', 740, yd + 72, 256, 64, (p, w, h) => {
+    for (let x = 0; x < w; x += 14) p.farba('a', 0.5).wypelnij(x, 0, 7, h);
+    p.farba('t', 0.6).grubosc(1);
+    for (let x = 7; x < w; x += 28) p.linia(x, 0, x, h, 0.2);
+    p.farba('t', 1).grubosc(2).linia(0, h - 4, w, h - 4, 0.3);
+  });
+  kafel('markiza-gladka', 740, yd + 144, 256, 64, (p, w, h) => {
+    p.farba('a', 0.55).wypelnij(0, 0, w, h - 14);
+    p.farba('t', 1).grubosc(1.6);
+    for (let x = 0; x < w; x += 20) { p.g.beginPath(); p.g.arc(x + 10, h - 14, 10, 0, Math.PI); p.g.stroke(); } // ząbki
+    p.farba('t', 0.5).grubosc(1).linia(0, 12, w, 12, 0.3);
+  });
+  kafel('lodowka', 1004, yd, 96, 192, (p, w, h, los) => lodowkaRys(p, 2, 2, w - 4, h - 4, los));
+  kafel('skrzynka', 1108, yd, 128, 64, (p, w, h) => {
     p.farba('t', 1).grubosc(2).prost(2, 2, w - 4, h - 4);
     for (let k = 0; k < 6; k++) p.farba('a', 0.8).kolo(14 + k * 20, 18, 8, true).farba('t', 0.8).grubosc(1).kolo(14 + k * 20, 18, 8);
   });
-  kafel('tablica', xd + 504, yd, 96, 128, (p, w, h, los) => {
+  kafel('tablica', 1108, yd + 72, 96, 128, (p, w, h, los) => {
     p.farba('t', 1).grubosc(2).prost(4, 4, w - 8, h - 8);
     p.farba('a', 0.7).tekst('餐', w / 2, 26, 26);
     for (let y = 50; y < h - 12; y += 10) p.farba('t', 0.6).grubosc(1).linia(12, y, 12 + (w - 24) * (0.5 + los() * 0.5), y, 0.2);
   });
-  kafel('papier', xd + 616, yd + 8, 48, 48, () => {}); // z odstępem: dalsze mipmapy nie łapią sąsiada
+  kafel('stojak', 1244, yd, 128, 160, (p, w, h, los) => { // stojak z towarem na dwóch drążkach
+    p.farba('t', 1).grubosc(2.2).linia(6, 4, 6, h - 2, 0.3).linia(w - 6, 4, w - 6, h - 2, 0.3).linia(6, 6, w - 6, 6, 0.3).linia(6, 84, w - 6, 84, 0.3);
+    for (const y of [8, 86]) for (let x = 12; x < w - 22; x += 16 + los() * 6) {
+      const hh = 34 + los() * 30;
+      if (los() < 0.7) p.farba('a', 0.4 + los() * 0.5).wypelnij(x, y + 4, 12, hh);
+      p.farba('t', 0.9).grubosc(1.1).prost(x, y + 4, 12, hh, 0.3);
+    }
+  });
+  kafel('zamrazarka', 1380, yd, 128, 64, (p, w, h) => {
+    p.farba('s', 0.5).wypelnij(2, 2, w - 4, h - 4);
+    p.farba('t', 1).grubosc(2).prost(2, 2, w - 4, h - 4);
+    p.farba('a', 0.75).wypelnij(8, 12, w - 16, 12);
+    p.farba('t', 0.6).grubosc(1).linia(8, 36, w - 8, 36, 0.2);
+  });
+  kafel('doniczki', 1380, yd + 72, 128, 96, (p, w, h, los) => { // doniczka z rośliną
+    p.farba('t', 1).grubosc(2).linia(30, 52, 98, 52, 0.3).linia(30, 52, 40, h - 4, 0.3).linia(98, 52, 88, h - 4, 0.3).linia(40, h - 4, 88, h - 4, 0.3);
+    p.farba('a', 0.75).grubosc(3);
+    for (let k = 0; k < 7; k++) p.linia(64, 52, 64 + (los() - 0.5) * 100, 4 + los() * 30, 2);
+  });
+  kafel('slupek', 1756, yd, 32, 128, (p, w, h) => { // słupek fryzjera w ukośne pasy
+    p.farba('s', 0.5).wypelnij(0, 0, w, h);
+    p.farba('a', 0.85).grubosc(6);
+    for (let y = -w; y < h; y += 22) p.linia(0, y + w, w, y, 0.2);
+    p.farba('t', 1).grubosc(2).prost(1, 1, w - 2, h - 2, 0.2);
+  });
+  kafel('pudlo', 1556, yd, 96, 64, (p, w, h) => { // karton z taśmą
+    p.farba('t', 1).grubosc(2).prost(2, 2, w - 4, h - 4);
+    p.farba('t', 0.6).grubosc(3).linia(w / 2, 2, w / 2, h - 2, 0.2);
+    p.farba('a', 0.6).wypelnij(12, 18, 24, 18);
+  });
+  kafel('kaseton-0', 1520, 4 * FRONT_H + 184, 512, 76, (p, w, h) => { // tło kasetonu w stylu kredki (4,4 m)
+    p.farba('a', 0.38).wypelnij(0, 0, w, h);
+    p.farba('a', 0.35).grubosc(2).kreskuj(0, 0, w, h, 9);
+  });
+  kafel('kaseton-2', 1660, yd, 32, 32, (p, w, h) => p.farba('t', 0.85).wypelnij(0, 0, w, h)); // tło kasetonu z tuszu
+  kafel('papier', 1700, yd + 4, 48, 48, () => {}); // z odstępem: dalsze mipmapy nie łapią sąsiada
 }
 
 function narysujAtlas(skala) {
@@ -406,7 +619,7 @@ function narysujAtlas(skala) {
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   return tex;
 }
-// prostokąt kafla w UV (v w górę, płótno w dół); [u0, u1] wycinek szerokości kafla (0..1)
+// prostokąt kafla w UV (v w górę, płótno w dół); [u0, u1] wycinek szerokości kafla (0..1), u0 > u1: odbity
 function uv(nazwa, u0 = 0, u1 = 1) {
   const k = KAFLE.get(nazwa);
   const x0 = (k.x + u0 * k.w) / ATLAS_W, x1 = (k.x + u1 * k.w) / ATLAS_W;
@@ -462,91 +675,168 @@ function pudlo(b, P, [s0, s1], [y0, y1], [w0, w1], { przod = null, opcje = {}, b
   }
 }
 
-// Rzeczy na chodniku przed sklepem (do 1,1 m od frontu): lodówka, skrzynki, pudła, stołki, tablica z menu.
-function chodnik(b, P, rodzaj, s0, s1, los, odcien) {
+// Rzeczy na chodniku przed sklepem (do 1,1 m od frontu): lodówka, zamrażarka, skrzynki, pudła, stołki, tablica
+// z menu, stojak z towarem, doniczki, słupek fryzjera. Liczba i strona (przy lewym albo prawym filarze) z losu.
+function chodnik(b, P, typ, s0, s1, los, odcien) {
+  if (!typ || s1 - s0 < 2.2) return;
   const y = PODLOGA;
-  const r = RODZAJE[rodzaj].chodnik;
-  if (!r || s1 - s0 < 2.2) return;
-  const x = los() < 0.5 ? s0 + 0.35 : s1 - 1.15; // przy jednym z filarów
-  if (r === 'lodowka') pudlo(b, P, [x, x + 0.8], [y, y + 1.9], [0.05, 0.75], { przod: uv('lodowka'), opcje: { odcien, wnetrze: 1 } });
-  else if (r === 'skrzynki') {
-    for (let i = 0; i < 3; i++) pudlo(b, P, [s0 + 0.3 + i * 0.75, s0 + 0.95 + i * 0.75], [y, y + 0.32 + (i % 2) * 0.3], [0.1, 0.65], { przod: uv('skrzynka'), opcje: { odcien } });
-  } else if (r === 'pudla') {
-    pudlo(b, P, [x, x + 0.6], [y, y + 0.45], [0.08, 0.53]);
-    pudlo(b, P, [x + 0.05, x + 0.55], [y + 0.45, y + 0.85], [0.1, 0.5]);
-  } else if (r === 'stolki') {
-    for (let i = 0; i < 3; i++) pudlo(b, P, [x + i * 0.42, x + i * 0.42 + 0.34], [y, y + 0.45 + 0.21 * i], [0.15, 0.49], { opcje: { odcien } });
-  } else if (r === 'tablica') {
-    pudlo(b, P, [x + 0.2, x + 0.8], [y, y + 0.95], [0.55, 0.62], { przod: uv('tablica'), opcje: { odcien } });
+  const lewo = los() < 0.5;
+  const x = lewo ? s0 + 0.35 : s1 - 1.15; // przy jednym z filarów
+  const opcje = { odcien };
+  if (typ === 'lodowka') pudlo(b, P, [x, x + 0.8], [y, y + 1.9], [0.05, 0.75], { przod: uv('lodowka'), opcje: { odcien, wnetrze: 1 } });
+  else if (typ === 'zamrazarka') pudlo(b, P, [x - 0.1, x + 1.0], [y, y + 0.85], [0.1, 0.72], { przod: uv('zamrazarka'), opcje });
+  else if (typ === 'skrzynki') {
+    const n = 2 + Math.floor(los() * 2), x0 = lewo ? s0 + 0.3 : s1 - 0.3 - n * 0.75;
+    for (let i = 0; i < n; i++) pudlo(b, P, [x0 + i * 0.75, x0 + 0.65 + i * 0.75], [y, y + 0.32 + ((i + n) % 2) * 0.3], [0.1, 0.65], { przod: uv('skrzynka'), opcje });
+  } else if (typ === 'pudla') {
+    const wys = 1 + Math.floor(los() * 3);
+    for (let i = 0; i < wys; i++) pudlo(b, P, [x + i * 0.03, x + 0.6 - i * 0.03], [y + i * 0.42, y + (i + 1) * 0.42], [0.08 + i * 0.02, 0.53 - i * 0.02], { przod: uv('pudlo'), opcje });
+    if (los() < 0.5) pudlo(b, P, [x + 0.65, x + 1.05], [y, y + 0.32], [0.1, 0.45], { przod: uv('pudlo'), opcje });
+  } else if (typ === 'stolki') {
+    const n = 2 + Math.floor(los() * 3);
+    for (let i = 0; i < n; i++) pudlo(b, P, [x - 0.2 + i * 0.42, x + 0.14 + i * 0.42], [y, y + 0.45 + 0.21 * (i % 2)], [0.15, 0.49], { opcje });
+  } else if (typ === 'tablica') {
+    pudlo(b, P, [x + 0.2, x + 0.8], [y, y + 0.95], [0.55, 0.62], { przod: uv('tablica'), opcje });
+  } else if (typ === 'stojak') {
+    pudlo(b, P, [x, x + 0.9], [y, y + 1.5], [0.45, 0.52], { przod: uv('stojak'), opcje });
+  } else if (typ === 'doniczki') {
+    const n = 2 + Math.floor(los() * 2);
+    for (let i = 0; i < n; i++) pudlo(b, P, [x + i * 0.4, x + 0.34 + i * 0.4], [y, y + 0.4 + 0.2 * (i % 2)], [0.12, 0.42], { przod: uv('doniczki'), opcje });
+  } else if (typ === 'slupek') {
+    const xs = lewo ? s0 + 0.08 : s1 - 0.26;
+    pudlo(b, P, [xs, xs + 0.18], [y + 0.9, y + 2.05], [0.04, 0.22], { przod: uv('slupek'), opcje });
   }
 }
 
 // Jeden sklep między filarami s0..s1 (filar po lewej w s0 - FILAR .. s0).
-function sklep(b, P, { rodzaj, napis, odcien, s0, s1, markiza }, los) {
+function sklep(b, P, s, los) {
+  const { rodzaj, napis, odcien, s0, s1, markiza } = s;
   const szer = s1 - s0;
   const sciana = { odcien };
-  // otwór: kafel wnętrza (środek kafla o szerokości sklepu), tuż przed frontem modelu
+  // otwór: kafel wnętrza (wycinek kafla o szerokości sklepu), tuż przed frontem modelu; układ w lustrze: odbity
   const pas = rodzaj === 'wejscie' ? Math.min(1, szer / 1.8) : Math.min(1, szer / SZEROKOSC_KAFLA);
   const u0 = 0.5 - pas / 2 + (los() - 0.5) * (1 - pas) * 0.8;
-  b.quad(P(s0, PODLOGA, 0.03), P(s1, PODLOGA, 0.03), P(s1, PODLOGA + OTWOR, 0.03), P(s0, PODLOGA + OTWOR, 0.03), uv(rodzaj, u0, u0 + pas), { odcien, wnetrze: rodzaj === 'roleta' ? 0 : 1 });
+  const lustro = /lustro$/.test(s.uklad);
+  const okno = uv(kafelWnetrza(rodzaj, s.uklad), lustro ? u0 + pas : u0, lustro ? u0 : u0 + pas);
+  b.quad(P(s0, PODLOGA, 0.03), P(s1, PODLOGA, 0.03), P(s1, PODLOGA + OTWOR, 0.03), P(s0, PODLOGA + OTWOR, 0.03), okno, { odcien, wnetrze: rodzaj === 'roleta' ? 0 : 1 });
   // próg i rama otworu
   pudlo(b, P, [s0, s1], [PODLOGA, PODLOGA + 0.08], [0.03, 0.12], { bez: ['dol'] });
   // kaseton z napisem: wystaje 0,32 m, na wejściu mniejsza tabliczka
   if (rodzaj === 'wejscie') {
     const k = Math.min(szer - 0.2, 1.4);
     const sm = (s0 + s1) / 2;
-    pudlo(b, P, [sm - k / 2, sm + k / 2], [PODLOGA + OTWOR + 0.12, PODLOGA + OTWOR + 0.42], [0.03, 0.08], { przod: uv('napis:' + napis, 0.2, 0.8), opcje: sciana, bez: ['dol'] });
+    pudlo(b, P, [sm - k / 2, sm + k / 2], [PODLOGA + OTWOR + 0.12, PODLOGA + OTWOR + 0.42], [0.03, 0.08], { przod: uv('napis:' + napis), opcje: sciana, bez: ['dol'] });
   } else {
-    const z = Math.min(1, szer / SZEROKOSC_KAFLA) / 2;
-    pudlo(b, P, [s0 + 0.04, s1 - 0.04], [PODLOGA + OTWOR, PODLOGA + GORA - 0.04], [0.03, 0.34], { przod: uv('napis:' + napis, 0.5 - z, 0.5 + z), opcje: sciana });
+    // bryła kasetonu z tłem w stylu napisu, na niej (5 mm przed) sam napis na środku
+    const styl = STYL_NAPISU.get(napis);
+    const tlo = styl === 0 ? uv('kaseton-0', 0, Math.min(1, szer / SZEROKOSC_KAFLA)) : styl === 2 ? uv('kaseton-2') : uv('papier');
+    const y0 = PODLOGA + OTWOR, y1 = PODLOGA + GORA - 0.04;
+    pudlo(b, P, [s0 + 0.04, s1 - 0.04], [y0, y1], [0.03, 0.34], { przod: tlo, opcje: sciana });
+    const sm = (s0 + s1) / 2, k = Math.min(szer - 0.14, NAPIS_SZER) / 2;
+    b.quad(P(sm - k, y0, 0.345), P(sm + k, y0, 0.345), P(sm + k, y1, 0.345), P(sm - k, y1, 0.345), uv('napis:' + napis), { odcien, obrys: 1 });
   }
-  // markiza: pochyły pas w kolorze szyldu pod kasetonem
+  // markiza: pochyły pas w kolorze szyldu pod kasetonem, w jednym z trzech wzorów
   if (markiza) {
     const yG = PODLOGA + OTWOR - 0.02, yD = yG - 0.32;
-    b.quad(P(s0 + 0.05, yD, 1.25), P(s1 - 0.05, yD, 1.25), P(s1 - 0.05, yG, 0.34), P(s0 + 0.05, yG, 0.34), uv('markiza', 0, Math.max(0.2, szer / 4)), sciana);
+    b.quad(P(s0 + 0.05, yD, 1.25), P(s1 - 0.05, yD, 1.25), P(s1 - 0.05, yG, 0.34), P(s0 + 0.05, yG, 0.34), uv('markiza-' + markiza, 0, Math.max(0.2, Math.min(1, szer / 4))), sciana);
     b.quad(P(s0 + 0.05, yD - 0.16, 1.25), P(s1 - 0.05, yD - 0.16, 1.25), P(s1 - 0.05, yD, 1.25), P(s0 + 0.05, yD, 1.25), uv('papier'), sciana); // falbanka
   }
-  if (rodzaj !== 'wejscie') chodnik(b, P, rodzaj, s0, s1, los, odcien);
+  chodnik(b, P, s.chodnik, s0, s1, los, odcien);
 }
 
-// Podział odcinka na sklepy: szerokość 2,6 do 4,4 m, czasem wąskie wejście do budynku; sąsiednie sklepy różnego
-// rodzaju i z innym napisem. Odcinki „cicho” (budynek z witrynami projektów): tylko rolety i półrolety, żeby
-// witryny projektów zostały najmocniejszym miejscem parteru.
+// Punkt startowy kamery (src/main.js, KameraNaRogu) i kadr startowy: sklepy widoczne z niego w jednym kadrze mają być
+// różne (zgłoszenie #64).
+const OKO = [1.0, -1.5];
+const YAW_STARTU = 2.2;
+const KAT_KADRU = (100 * Math.PI) / 180; // szerokość kadru 1440x900 przy fov 68 to ok. 94 stopnie
+const ZASIEG_WIDOKU = 62;
+const JEDZENIE = ['jadlodajnia', 'herbaciarnia', 'piekarnia']; // para z kuchni (src/para.js)
+const CICHE = ['roleta', 'polroleta'];
+const roznicaKata = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+// Podział odcinków na sklepy i przydział, co gdzie stoi.
+// 1. Podział: szerokość 2,6 do 4,4 m, czasem wąskie wejście do budynku (nie dwa obok siebie). Odcinki „cicho” (budynek
+//    z witrynami projektów): tylko rolety i półrolety, szare, żeby witryny projektów zostały najmocniejszym miejscem.
+// 2. Przydział od sklepów najbliższych punktu startowego: każda cecha (rodzaj, układ, kolor, napis, markiza, rzecz na
+//    chodniku) z karą za powtórkę wśród już przydzielonych: 100 za sklep widoczny z punktu startowego w tym samym
+//    kadrze, do 10 za bliski (do 30 m), 1000 za sąsiada na tej samej fasadzie. Wybór z najmniejszą karą, remisy
+//    rozstrzyga los z wagą rodzaju. Sklepy z jedzeniem w kadrze startowym dostają premię, aż będzie ich tam 6 (para z
+//    kuchni, src/para.js, potrzebuje tam co najmniej 3 źródeł z dala od szyldów projektów).
 function rozplanuj(odcinki, los) {
-  const lista = [];
-  const wagi = Object.entries(RODZAJE).filter(([, r]) => r.waga > 0);
-  let poprzedni = null;
-  const CICHE = ['roleta', 'polroleta'];
-  let cicho = false;
-  const wylosuj = () => {
-    const mozliwe = wagi.filter(([n]) => n !== poprzedni?.rodzaj && (!cicho || CICHE.includes(n)));
-    let x = los() * mozliwe.reduce((s, [, r]) => s + r.waga, 0);
-    for (const [n, r] of mozliwe) if ((x -= r.waga) <= 0) return n;
-    return mozliwe[0][0];
-  };
+  const miejsca = [];
   odcinki.forEach((o, nr) => {
-    const { dl } = uklad(o);
-    poprzedni = null;
-    cicho = !!o.cicho;
-    let s = FILAR + 0.1;
+    const { dl, pkt } = uklad(o);
+    let s = FILAR + 0.1, poz = 0, poprzednieWejscie = null;
     while (s < dl - FILAR - 1.3) {
-      let rodzaj, szer;
-      if (!cicho && poprzedni && poprzedni.rodzaj !== 'wejscie' && los() < 0.16) { rodzaj = 'wejscie'; szer = 1.5 + los() * 0.3; }
-      else { rodzaj = wylosuj(); szer = 2.6 + los() * 1.8; }
+      let wejscie = false, szer;
+      if (!o.cicho && poprzednieWejscie === false && los() < 0.16) { wejscie = true; szer = 1.5 + los() * 0.3; }
+      else szer = 2.6 + los() * 1.8;
       if (dl - FILAR - (s + szer) < 1.6) szer = dl - FILAR - s; // reszta odcinka: ten sam sklep szerzej
       // wąska reszta: wejście do budynku (albo mały sklepik, gdy wejście już jest obok); wejście szersze niż 2,2 m: sklep
-      if (szer < 2.2 && poprzedni?.rodzaj !== 'wejscie' && !cicho) rodzaj = 'wejscie';
-      else if (rodzaj === 'wejscie' && szer > 2.2) rodzaj = wylosuj();
-      const napisy = RODZAJE[rodzaj].napisy.filter((n) => n !== poprzedni?.napis);
-      const napis = napisy[Math.floor(los() * napisy.length)];
-      const odcien = cicho ? SZARY : Math.floor(los() * ODCIENIE.length); // przy witrynach projektów bez koloru
-      const nowy = { odcinek: nr, rodzaj, napis, odcien, s0: s, s1: s + szer, markiza: o.markizy && rodzaj !== 'wejscie' && rodzaj !== 'roleta' && los() < 0.45 };
-      lista.push(nowy);
-      poprzedni = nowy;
+      if (szer < 2.2 && !poprzednieWejscie && !o.cicho) wejscie = true;
+      else if (wejscie && szer > 2.2) wejscie = false;
+      const c = pkt(s + szer / 2, 0, 0);
+      const dx = c[0] - OKO[0], dz = c[2] - OKO[1];
+      const odl = Math.hypot(dx, dz), kat = Math.atan2(-dx, -dz); // kat jak yaw kamery (src/kamera.js)
+      miejsca.push({
+        odcinek: nr, poz: poz++, s0: s, s1: s + szer, wejscie, cicho: !!o.cicho, markizy: o.markizy, x: c[0], z: c[2], odl, kat,
+        widac: odl < ZASIEG_WIDOKU && dx * o.n[0] + dz * o.n[1] < 0,
+      });
+      poprzednieWejscie = wejscie;
       s += szer + FILAR;
     }
   });
-  return lista;
+
+  const waga = (a, b) => {
+    let w = 0;
+    if (a.widac && b.widac && roznicaKata(a.kat, b.kat) < KAT_KADRU) w += 100;
+    // i po 40 za każdy z ośmiu kierunków patrzenia (co 45 stopni), w którego kadrze są oba: kara rośnie z liczbą
+    // wspólnych kadrów, więc rodzaje rozkładają się równiej w każdym z nich
+    if (a.widac && b.widac) for (let k = 0; k < 8; k++) {
+      const yaw = (k * Math.PI) / 4;
+      if (roznicaKata(a.kat, yaw) < KAT_KADRU / 2 && roznicaKata(b.kat, yaw) < KAT_KADRU / 2) w += 40;
+    }
+    const d = Math.hypot(a.x - b.x, a.z - b.z);
+    if (d < 30) w += 10 * (1 - d / 30);
+    if (a.odcinek === b.odcinek && Math.abs(a.poz - b.poz) === 1) w += 1000;
+    return w;
+  };
+  // wybór z najmniejszą karą; remis rozstrzyga los (wyścig wykładniczy: większa waga częściej wygrywa)
+  const wybierz = (opcje, kara, wagaOpcji = () => 1) => {
+    let najlepsza = opcje[0], min = Infinity;
+    for (const o of opcje) {
+      const k = kara(o) + (5 * -Math.log(1 - los())) / wagaOpcji(o);
+      if (k < min) { min = k; najlepsza = o; }
+    }
+    return najlepsza;
+  };
+  const gotowe = [];
+  for (const m of [...miejsca].sort((a, b) => a.odl - b.odl)) {
+    const obok = gotowe.map((g) => [g, waga(m, g)]).filter(([, w]) => w > 0);
+    const kara = (czy) => obok.reduce((s, [g, w]) => s + (czy(g) ? w : 0), 0);
+    const wKadrzeStartowym = m.widac && m.odl < 50 && roznicaKata(m.kat, YAW_STARTU) < 0.65;
+    const jedzeniaWKadrze = gotowe.filter((g) => g.wKadrzeStartowym && JEDZENIE.includes(g.rodzaj)).length;
+    m.wKadrzeStartowym = wKadrzeStartowym;
+    m.rodzaj = m.wejscie ? 'wejscie' : wybierz(
+      Object.keys(RODZAJE).filter((n) => RODZAJE[n].waga > 0 && (!m.cicho || CICHE.includes(n))),
+      // premia za jedzenie w kadrze startowym, dopóki nie ma tam 6 takich sklepów (część odpada przy szyldach projektów)
+      (n) => kara((g) => g.rodzaj === n) - (wKadrzeStartowym && jedzeniaWKadrze < 6 && JEDZENIE.includes(n) ? 400 : 0),
+      (n) => RODZAJE[n].waga,
+    );
+    const wzor = (u) => u.replace(/-lustro$/, ''); // ten sam wzór rolety prosto i w lustrze to wciąż ten sam wzór
+    m.uklad = wybierz(uklady(m.rodzaj), (u) => kara((g) => g.rodzaj === m.rodzaj && g.uklad === u) + 0.5 * kara((g) => g.rodzaj === m.rodzaj && wzor(g.uklad) === wzor(u)));
+    m.odcien = m.cicho ? SZARY : wybierz([...ODCIENIE.keys()], (k) => 0.2 * kara((g) => g.odcien === k) + 10 * kara((g) => g.odcien === k && g.rodzaj === m.rodzaj && g.uklad === m.uklad));
+    m.napis = wybierz(RODZAJE[m.rodzaj].napisy, (t) => 10 * kara((g) => g.napis === t));
+    m.markiza = m.markizy && !['wejscie', 'roleta'].includes(m.rodzaj) && los() < 0.45
+      // (bez markizy, gdy każdy wzór w tym kolorze już jest w pobliżu)
+      ? wybierz([...MARKIZY, false], (st) => (st ? 0.3 * kara((g) => g.markiza === st) + 30 * kara((g) => g.markiza === st && g.odcien === m.odcien) : 150))
+      : false;
+    // nic na chodniku (null) ma stałą karę 70: wygrywa, gdy ta rzecz już stoi w tym samym kadrze
+    m.chodnik = m.s1 - m.s0 < 2.2 ? null : wybierz([...new Set([...RODZAJE[m.rodzaj].chodnik, null])],
+      (c) => (c === null ? 70 : kara((g) => g.chodnik === c) + 10 * kara((g) => g.chodnik === c && g.odcien === m.odcien)));
+    gotowe.push(m);
+  }
+  return miejsca;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -672,7 +962,12 @@ export function zbudujPartery(scena, { maleTekstury = false } = {}) {
     for (const s of sklepy) {
       sklep(b, pkt, s, los);
       const a = pkt(s.s0, 0, 0), bb = pkt(s.s1, 0, 0);
-      lista.push({ rodzaj: s.rodzaj, napis: s.napis, odcinek: nr, budynek: o.nazwa, a: [a[0], a[2]], b: [bb[0], bb[2]], normalna: [...o.n], markiza: s.markiza });
+      lista.push({
+        rodzaj: s.rodzaj, uklad: s.uklad, odcien: s.odcien, napis: s.napis, markiza: s.markiza, chodnik: s.chodnik,
+        odcinek: nr, budynek: o.nazwa, a: [a[0], a[2]], b: [bb[0], bb[2]], normalna: [...o.n],
+        // miejsce na markizę odcinka: bez nawisu nad parterem (src/para.js: wylot wentylacji widać tylko tam)
+        markizy: !!o.markizy,
+      });
     }
   });
 

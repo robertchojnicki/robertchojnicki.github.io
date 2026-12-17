@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { LATARNIA_ROGU } from './latarnia-rogu.js';
-import { taksowka, rysunek } from './taksowki.js';
+import { taksowka, rysunek, kogutySwiatlo } from './taksowki.js';
 import { drzewo } from './drzewa.js';
 
 // Granice wyliczone z danych 3D i OSM (metry, w przybliżeniu):
@@ -736,6 +736,7 @@ function strzalka(grupa, [x, z], obrot, material) {
   geo.rotateX(-Math.PI / 2);
   geo.scale(1.4, 1, 1.6);
   const m = new THREE.Mesh(geo, material);
+  m.name = 'strzalka'; // test_jazda.mjs: kierunek ruchu
   m.rotation.y = obrot;
   m.position.set(x, 0.009, z);
   grupa.add(m);
@@ -788,9 +789,11 @@ export function zbudujUlice(scena, { pomin } = {}) {
   napisJezdnia(g, 'LOOK LEFT 望左', [1.8, C.jezdnia[1] + 5.0], Math.PI / 2);
   napisJezdnia(g, 'LOOK LEFT 望左', [P.jezdnia[0] - 2.2, C.jezdnia[0] + 1.0], Math.PI, 2.8);
   napisJezdnia(g, 'LOOK RIGHT 望右', [P.jezdnia[0] - 2.2, C.jezdnia[1] - 1.0], 0, 2.8);
-  strzalka(g, [-0.5, 14], 0, biala); // ruch na Portland: na północ
-  strzalka(g, [-0.5, -16], 0, biala);
-  strzalka(g, [-20, -3], Math.PI / 2, biala); // Changsha: na zachód
+  // kierunki z OpenStreetMap (#62): grot strzałki przy obrocie 0 wskazuje +z (południe)
+  strzalka(g, [-0.5, 14], Math.PI, biala); // ruch na Portland: na północ
+  strzalka(g, [-0.5, -16], Math.PI, biala);
+  strzalka(g, [-20, -3], -Math.PI / 2, biala); // Changsha na zachód od Portland: na zachód
+  strzalka(g, [20, -3], Math.PI / 2, biala); // Changsha na wschód od Portland: na wschód
 
   if (!bezRogu) {
   // ---- parter rogu SW (Cheung Hing House): fasada od Portland x = -8, od Changsha z = 5 ----
@@ -840,20 +843,24 @@ export function zbudujUlice(scena, { pomin } = {}) {
 
   // taksówki (zgłoszenie #42): na przemian kanciasty sedan 'crown' (Crown Comfort) i wyższa 'hybryda' (Comfort Hybrid),
   // jak na zdjęciu wzorcowym. Postój wzdłuż Changsha (południowa strona, przodem na zachód) i ruch na Portland
-  // (ruch lewostronny: na północ zachodnim pasem, na południe wschodnim); dwie pierwsze na zachodnim pasie są w kadrze
+  // (jednokierunkowa na północ, OSM; #62: wszystkie przodem zgodnie z ruchem); dwie pierwsze na zachodnim pasie są w kadrze
   // startowym przodem do kamery (crown lekko skręca jak ten na pierwszym planie zdjęcia, dalej za nim hybryda)
   // dalej niż 20 m od kamery startowej (src/main.js, punkt (1, -1,5)) uproszczony rysunek: tańsze wczytanie
-  const T = (p, obrot, model) => taksowka(g, p, obrot, model, { daleko: Math.hypot(p[0] - 1, p[1] + 1.5) > 20 });
+  const stojace = [];
+  const T = (p, obrot, model) => stojace.push(taksowka(g, p, obrot, model, { daleko: Math.hypot(p[0] - 1, p[1] + 1.5) > 20 }));
   [-13, -19.6, -26.3, -33].forEach((x, i) => T([x, 0.4], Math.PI, i % 2 ? 'crown' : 'hybryda')); // odstępy ok. 2 m
   T([-2.6, 12], Math.PI / 2 + 0.2, 'crown');
   T([-3.2, 26], Math.PI / 2, 'hybryda');
   minibus(g, [-1.0, -18], Math.PI / 2);
-  T([1.8, 33], -Math.PI / 2, 'crown');
-  T([1.8, 40], -Math.PI / 2, 'hybryda');
-  // ruch na Changsha na wschód od Portland i na Portland na północ (zgłoszenie #26: więcej taksówek w kadrze po obrocie)
+  T([1.8, 33], Math.PI / 2, 'crown');
+  T([1.8, 40], Math.PI / 2, 'hybryda');
+  // ruch na Changsha na wschód od Portland (od skrzyżowania na wschód) i na Portland na północ (zgłoszenie #26: więcej
+  // taksówek w kadrze po obrocie)
   T([12, -5.6], 0, 'hybryda');
-  T([24, -1.4], Math.PI, 'crown');
-  T([1.4, -34], -Math.PI / 2 + 0.03, 'hybryda');
+  T([24, -1.4], 0, 'crown');
+  T([1.4, -34], Math.PI / 2 + 0.03, 'hybryda');
+  // lampy TAXI stojących świecą nocą i o zmierzchu (#62), jedna siatka na wszystkie
+  g.add(kogutySwiatlo(stojace));
 
   // skwery po wschodniej stronie Portland Street
   // drzewa skwerów stoją poza kadrem startowym: main.js sadzi je (posadzDrzewa) po pierwszym obrazie, przed drugą

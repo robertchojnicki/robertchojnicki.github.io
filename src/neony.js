@@ -482,7 +482,10 @@ export function migotanie(szyldy, t, wyroznione) {
     // zmiana motywu na noc: zapłon po kolei od tej chwili; przy wczytaniu dopiero, gdy ekran ładowania znika
     // (main.js dodaje mu klasę koniec po pierwszej klatce, która kompiluje shadery; znika przez 0,8 s, styles.css):
     // do tego czasu start w nieskończoności, czyli boczne zgaszone, a projekty lekko przygaszone pod nakładką
-    ruch.zaplon = ruch.dzien === null ? { start: Infinity, czas: CZAS_ZAPLONU, ekran: null } : { start: t + 0.05, czas: CZAS_ZAPLONU };
+    // Tak samo przy zmianie pory za ekranem przejścia (src/przejscie.js, #87): zapłon, gdy ekran znika, nie za nim.
+    const ekran = typeof document !== 'undefined' && document.getElementById('ladowanie');
+    const zaEkranem = ruch.dzien === null || (ekran && !ekran.classList.contains('koniec'));
+    ruch.zaplon = zaEkranem ? { start: Infinity, czas: CZAS_ZAPLONU, ekran: null } : { start: t + 0.05, czas: CZAS_ZAPLONU };
     for (const n of szyldy) delete n.userData.ruch.wlasnyZaplon;
   }
   if (ruch.zaplon && ruch.zaplon.ekran === null) {

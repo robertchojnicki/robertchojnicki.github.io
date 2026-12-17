@@ -7,6 +7,7 @@
 // zatrzymany), ?pora=system (dawny wybór według motywu komputera, ze zmianą bez przeładowania).
 // Tu: palety sceny dla dnia, nocy, zmierzchu i świtu, paleta bieżącej pory, barwa paneli i powiadamianie odbiorców
 // (naZmiane), gdy pora się zmieni: zegar sprawdzany co minutę, zmiana motywu w systemie przy ?pora=system, ustaw() w testach.
+// Nowa pora (inna nazwa albo duży skok) idzie przez ekran przejścia, gdy src/przejscie.js go włączy (przezEkran).
 import * as THREE from 'three';
 
 const html = document.documentElement;
@@ -148,6 +149,21 @@ export function naZmiane(fn) {
   sluchacze.push(fn);
 }
 
+// Zmiana pory przez ekran przejścia (zgłoszenie #87, src/przejscie.js): fn(nazwa, zastosuj) dostaje nazwę nowej pory
+// i funkcję, która ją nakłada (woła ją, gdy ekran już zasłania makietę). Bez fn (ekran ładowania jeszcze nie zszedł,
+// Chrome sterowany przez narzędzia) pora zmienia się od razu.
+let przejscie = null;
+export function przezEkran(fn) {
+  przejscie = fn;
+}
+// Przez ekran idzie zmiana nazwy pory (dzień, zmierzch, noc, świt), duży skok w obrębie jednej (np. powrót do karty po
+// pół godzinie zmierzchu) i każde przełączenie w środku zmierzchu i świtu: jasny papier (interfejs, tonowanie, nocne
+// i dzienne wersje witryn, sklepów i pary) albo neony (kredka albo światło). Decyzja właściciela z 15.12.2026 („ma być
+// widać, jak się zapalają”) zostaje: zapłon po kolei rusza, gdy ekran znika (src/neony.js), i widać go cały.
+// Zegar co minutę zmienia porę o najwyżej ok. 0,03 i bez przełączeń: to idzie na żywo, płynnie.
+const SKOK = 0.1;
+const innaPora = (a, b, pa, pb) => a.nazwa !== b.nazwa || Math.abs(a.dzien - b.dzien) >= SKOK || pa.jasnyPapier !== pb.jasnyPapier || pa.neony !== pb.neony;
+
 // Nowa pora: data-motyw i pasek przeglądarki (skrypt w index.html), paleta, barwa paneli i odbiorcy. Zegar woła co
 // minutę; drobne zmiany (poniżej 0,005) czekają, żeby nie przeliczać kolorów sceny bez widocznej różnicy, chyba że
 // zmienia się któryś wybór (jasny papier, neony, koniec przejścia) albo kierunek (zmierzch, świt).
@@ -155,11 +171,19 @@ function odswiez(sila = false) {
   if (!pora) return;
   const nowy = pora.teraz();
   const nowa = paletaDla(nowy.dzien, nowy.nazwa);
+  if (przejscie && innaPora(stan, nowy, biezaca, nowa)) {
+    // pora nakładana dopiero za ekranem, wtedy liczona od nowa (mogło minąć kilka sekund)
+    przejscie(nowy.nazwa, () => zastosuj(pora.teraz()));
+    return;
+  }
   const te = (a, b) => a.jasnyPapier === b.jasnyPapier && a.neony === b.neony && a.nazwa === b.nazwa && (a === CIEMNY || a === JASNY) === (b === CIEMNY || b === JASNY);
   if (!sila && Math.abs(nowy.dzien - stan.dzien) < 0.005 && te(nowa, biezaca)) {
     stan = { ...stan, nazwa: nowy.nazwa };
     return;
   }
+  zastosuj(nowy, nowa);
+}
+function zastosuj(nowy, nowa = paletaDla(nowy.dzien, nowy.nazwa)) {
   stan = nowy;
   biezaca = nowa;
   pora.motyw(biezaca.jasnyPapier);

@@ -34,7 +34,7 @@ const JASNOSC_NEONU = (moc) => Math.min(2.6, moc / 4.5);
  * - wypalone obiekty (KHR_materials_unlit): bez tonemappingu, z mgłą; jasność = opcje.jasnosc
  * - neony: grupowane w szyldy jak w neony.js (userData.materialy, wymiary, projekt), żeby działało migotanie,
  *   bloom, podświetlenie pod kursorem i podjazd kamery.
- * - pojawianie (ms): fragment doładowany w tle wchodzi łagodnie (przezroczystość 0 -> 1), bez skoku w kadrze.
+ * - pojawianie (ms albo funkcja zwracająca ms): fragment doładowany w tle wchodzi łagodnie (przezroczystość 0 -> 1), bez skoku w kadrze.
  */
 export async function wczytajModel(scena, url, { jasnosc = 1.0, pojawianie = 0, maleTekstury = false } = {}) {
   const gltf = await ladowarka().loadAsync(zWersja(url));
@@ -93,7 +93,8 @@ export async function wczytajModel(scena, url, { jasnosc = 1.0, pojawianie = 0, 
     g.userData.faza = Math.random() * 100;
     szyldy.push(g);
   }
-  if (pojawianie > 0) pojawSie(korzen, pojawianie);
+  const ms = typeof pojawianie === 'function' ? pojawianie() : pojawianie; // funkcja: decyzja dopiero po wczytaniu
+  if (ms > 0) pojawSie(korzen, ms);
   scena.add(korzen);
   return { korzen, szyldy, klikalne: szyldy.filter((s) => s.userData.projekt) };
 }

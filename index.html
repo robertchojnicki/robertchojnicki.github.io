@@ -93,7 +93,7 @@
       p.motyw(p.teraz().dzien);
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=2026-12-15-pora-e">
+  <link rel="stylesheet" href="styles.css?v=2026-12-17-ludzie-88b">
   <!-- kroje interfejsu (styles.css): Barlow Semi Condensed na napisy i przyciski, Barlow na tekst -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -106,27 +106,29 @@
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-        "./src/detale.js": "./src/detale.js?v=2026-12-15-pora-e",
-        "./src/drzewa.js": "./src/drzewa.js?v=2026-12-15-pora-e",
-        "./src/jakosc.js": "./src/jakosc.js?v=2026-12-15-pora-e",
-        "./src/jazda.js": "./src/jazda.js?v=2026-12-15-pora-e",
-        "./src/kamera.js": "./src/kamera.js?v=2026-12-15-pora-e",
-        "./src/latarnia-rogu.js": "./src/latarnia-rogu.js?v=2026-12-15-pora-e",
-        "./src/miasto.js": "./src/miasto.js?v=2026-12-15-pora-e",
-        "./src/model.js": "./src/model.js?v=2026-12-15-pora-e",
-        "./src/motyw.js": "./src/motyw.js?v=2026-12-15-pora-e",
-        "./src/neony.js": "./src/neony.js?v=2026-12-15-pora-e",
-        "./src/neony-szkic.js": "./src/neony-szkic.js?v=2026-12-15-pora-e",
-        "./src/para.js": "./src/para.js?v=2026-12-15-pora-e",
-        "./src/partery.js": "./src/partery.js?v=2026-12-15-pora-e",
-        "./src/projekty.js": "./src/projekty.js?v=2026-12-15-pora-e",
-        "./src/podpis.js": "./src/podpis.js?v=2026-12-15-pora-e",
-        "./src/przechodnie.js": "./src/przechodnie.js?v=2026-12-15-pora-e",
-        "./src/szkic.js": "./src/szkic.js?v=2026-12-15-pora-e",
-        "./src/taksowki.js": "./src/taksowki.js?v=2026-12-15-pora-e",
-        "./src/ulica.js": "./src/ulica.js?v=2026-12-15-pora-e",
-        "./src/wersja.js": "./src/wersja.js?v=2026-12-15-pora-e",
-        "./src/witryny.js": "./src/witryny.js?v=2026-12-15-pora-e"
+        "./src/detale.js": "./src/detale.js?v=2026-12-17-ludzie-88b",
+        "./src/drzewa.js": "./src/drzewa.js?v=2026-12-17-ludzie-88b",
+        "./src/jakosc.js": "./src/jakosc.js?v=2026-12-17-ludzie-88b",
+        "./src/jazda.js": "./src/jazda.js?v=2026-12-17-ludzie-88b",
+        "./src/kamera.js": "./src/kamera.js?v=2026-12-17-ludzie-88b",
+        "./src/ladowanie.js": "./src/ladowanie.js?v=2026-12-17-ludzie-88b",
+        "./src/latarnia-rogu.js": "./src/latarnia-rogu.js?v=2026-12-17-ludzie-88b",
+        "./src/miasto.js": "./src/miasto.js?v=2026-12-17-ludzie-88b",
+        "./src/model.js": "./src/model.js?v=2026-12-17-ludzie-88b",
+        "./src/motyw.js": "./src/motyw.js?v=2026-12-17-ludzie-88b",
+        "./src/neony.js": "./src/neony.js?v=2026-12-17-ludzie-88b",
+        "./src/neony-szkic.js": "./src/neony-szkic.js?v=2026-12-17-ludzie-88b",
+        "./src/para.js": "./src/para.js?v=2026-12-17-ludzie-88b",
+        "./src/partery.js": "./src/partery.js?v=2026-12-17-ludzie-88b",
+        "./src/projekty.js": "./src/projekty.js?v=2026-12-17-ludzie-88b",
+        "./src/podpis.js": "./src/podpis.js?v=2026-12-17-ludzie-88b",
+        "./src/przechodnie.js": "./src/przechodnie.js?v=2026-12-17-ludzie-88b",
+        "./src/przejscie.js": "./src/przejscie.js?v=2026-12-17-ludzie-88b",
+        "./src/szkic.js": "./src/szkic.js?v=2026-12-17-ludzie-88b",
+        "./src/taksowki.js": "./src/taksowki.js?v=2026-12-17-ludzie-88b",
+        "./src/ulica.js": "./src/ulica.js?v=2026-12-17-ludzie-88b",
+        "./src/wersja.js": "./src/wersja.js?v=2026-12-17-ludzie-88b",
+        "./src/witryny.js": "./src/witryny.js?v=2026-12-17-ludzie-88b"
       }
     }
   </script>
@@ -160,8 +162,15 @@
 
   <p class="zrodlo-stale" id="zrodlo-stale">3D data © Government of the HKSAR, via CSDI</p>
 
-  <div class="ladowanie" id="ladowanie">Loading the city…</div>
+  <!-- ekran ładowania (src/ladowanie.js, zgłoszenie #86): postęp, a gdy wszystko gotowe, przycisk Start -->
+  <div class="ladowanie" id="ladowanie">
+    <div class="ladowanie-srodek">
+      <p class="ladowanie-napis" id="ladowanie-napis" aria-live="polite">Loading the city…</p>
+      <div class="ladowanie-pasek" id="ladowanie-pasek" role="progressbar" aria-labelledby="ladowanie-napis" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+      <button type="button" class="start" id="start" hidden>Start</button>
+    </div>
+  </div>
 
-  <script type="module" src="src/main.js?v=2026-12-15-pora-e"></script>
+  <script type="module" src="src/main.js?v=2026-12-17-ludzie-88b"></script>
 </body>
 </html>

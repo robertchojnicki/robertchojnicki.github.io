@@ -12,6 +12,7 @@
 // z userData.kreskiSzkicu. Geometrie i materiały są wspólne dla wszystkich taksówek danego modelu (budowane raz),
 // a części tego samego materiału scalone: najwyżej 16 siatek na taksówkę.
 import * as THREE from 'three';
+import { paleta, naZmiane } from './motyw.js';
 
 // czas budowy taksówek (ms, razem): test_taksowki.mjs liczy z niego udział w ładowaniu
 export const CZAS_TAKSOWEK = { ms: 0 };
@@ -240,13 +241,28 @@ function rysujKolo(r, xx, zz, R, rFelgi, szprychy) {
 // i tak zlewa się w kilka pikseli.
 const daleko = (kreski) => kreski.filter((k) => k[6] >= G.linia);
 // cień pod autem: skośne kreski na jezdni
-function rysujCien(r, x0, x1, pol) {
-  for (let u = x0; u < x1; u += 0.2) {
-    r.odc([u, 0.012, -pol], [u + 0.32, 0.012, -pol + 0.45], 0.012, 0.45);
-    r.odc([u, 0.012, pol - 0.45], [u + 0.32, 0.012, pol], 0.012, 0.45);
+// Pod autem cały obrys nadwozia (x0..x1, połowa szerokości W) kreskowany tym samym wzorem co cienie w reszcie szkicu
+// (src/detale.js, cien: równoległe kreski po skosie 45°, co 0,09 m, grubość 0,012, przycięte do prostokąta), a przy
+// oponach (styk z jezdnią) gęściej i ciemniej (#62). Co druga kreska grubością linii: zostaje też w rysunku dalekiej
+// taksówki (daleko), która ma wtedy rzadszy szraf, jak cienie ścian z daleka.
+// Jasność ujemna: szkic (src/szkic.js, uCienAut) rysuje te kreski tylko w dzień, o zmierzchu i świcie słabiej, nocą wcale.
+function rysujCien(r, x0, x1, W, kola) {
+  const y = 0.012, h = 2 * W, krok = 0.09, los = (i) => { const v = Math.sin(i * 12.9898) * 43758.5453; return v - Math.floor(v); };
+  let i = 0;
+  for (let u = x0 - h; u < x1; u += krok, i++) {
+    // odcinek prostej (u + s, -W + s) przycięty do prostokąta
+    const sa = Math.max(0, x0 - u), sb = Math.min(h, x1 - u);
+    if (sb - sa < 0.04) continue;
+    r.odc([u + sa, y, -W + sa], [u + sb, y, -W + sb], i % 2 ? 0.012 : G.linia, -0.42 * (0.7 + 0.3 * los(i)));
   }
-  r.lamana([[x0, 0.012, -pol], [x1, 0.012, -pol]], 0.014, 0.4);
-  r.lamana([[x0, 0.012, pol], [x1, 0.012, pol]], 0.014, 0.4);
+  for (const [kx, kz] of kola) { // styk opony z jezdnią
+    const s = Math.sign(kz);
+    for (let k = -2; k <= 2; k++) {
+      const xx = kx + k * 0.07 - 0.06;
+      // trzy środkowe grubością linii: zostają też w rysunku dalekiej taksówki (daleko)
+      r.odc([xx, y, s * Math.min(W - 0.01, Math.abs(kz) + 0.1)], [xx + 0.12, y, s * (Math.abs(kz) - 0.12)], Math.abs(k) <= 1 ? G.linia : 0.014, -0.6);
+    }
+  }
 }
 // prostokąt w płaszczyźnie (oś a, oś b) wokół środka c
 const prostokat3 = (c, a, b, wa, wb) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => c.map((x, q) => x + (i * wa) / 2 * a[q] + (j * wb) / 2 * b[q]));
@@ -394,7 +410,7 @@ function zbudujCrown() {
   lamana([[0.08, 1.506, -0.6], [0.08, 1.506, 0.6], [-0.92, 1.516, 0.6], [-0.92, 1.516, -0.6]], G.drobny, 0.55, true);
   lampaTaxi(r, -0.42, 1.53); // lampaX, lampaY niżej
   for (const x of KOLA) for (const s of [1, -1]) rysujKolo(r, x, s * 0.73, R, 0.21, false);
-  rysujCien(r, -2.5, 2.3, 0.95);
+  rysujCien(r, -2.25, 2.2, W - 0.01, KOLA.flatMap((x) => [[x, 0.73], [x, -0.73]]));
 
   return {
     model: 'crown', szybaPrzodX: 1.05, kreski: wzor.userData.kreskiSzkicu, kreskiDaleko: daleko(wzor.userData.kreskiSzkicu), lampaX: -0.42, lampaY: 1.53,
@@ -572,7 +588,7 @@ function zbudujHybryde() {
   lamana([[0.42, 1.752, -0.62], [0.42, 1.752, 0.62], [-1.72, 1.762, 0.62], [-1.72, 1.762, -0.62]], G.drobny, 0.5, true);
   lampaTaxi(r, -0.55, 1.78); // lampaX, lampaY niżej
   for (const x of KOLA) for (const s of [1, -1]) rysujKolo(r, x, s * 0.72, R, 0.2, true);
-  rysujCien(r, -2.4, 2.2, 0.95);
+  rysujCien(r, -2.14, 2.14, W - 0.01, KOLA.flatMap((x) => [[x, 0.72], [x, -0.72]]));
 
   return {
     model: 'hybryda', szybaPrzodX: 1.42, kreski: wzor.userData.kreskiSzkicu, kreskiDaleko: daleko(wzor.userData.kreskiSzkicu), lampaX: -0.55, lampaY: 1.78,
@@ -633,4 +649,83 @@ export function taksowka(grupa, [x, z], obrot = 0, model = 'crown', { daleko = f
   grupa.add(t);
   CZAS_TAKSOWEK.ms += performance.now() - t0;
   return t;
+}
+
+// ---------- światła (zgłoszenie #62) ----------
+// Świecące nakładki na reflektory, tylne światła i lampę TAXI: poza szkicem (userData.bezSzkicu, src/szkic.js), nocą
+// i o zmierzchu ponad progiem poświaty (0,85, src/main.js), w dzień schowane (widać zwykłe części auta w szkicu). Ta sama
+// geometria co część auta, przesunięta ku kamerze w buforze głębi (polygonOffset), więc zakrywa ją bez migotania.
+// Ile świecą: światła witryn z src/motyw.js (paleta().swiatla: 0 dzień .. 1 noc; o zmierzchu zapalają się wcześnie).
+const KOLORY_SWIATEL = { reflektor: new THREE.Color(1.0, 0.94, 0.8), tyl: new THREE.Color(1.0, 0.06, 0.05), kogut: new THREE.Color(1.0, 0.93, 0.8) };
+// gdy świeci, zawsze ponad progiem poświaty: reflektory i tylne 1 .. 1,9, lampa TAXI 1 .. 1,35 (czerwony napis zostaje czytelny)
+const jasnoscSwiatla = (s, rodzaj) => rodzaj === 'kogut' ? 1.0 + 0.35 * s : 1.0 + 0.9 * s;
+const SWIECI_OD = 0.02; // światła witryn, od których zapalają się światła taksówek
+const matSwiatla = (kolor, map = null) => new THREE.MeshBasicMaterial({ color: kolor.clone(), map, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+const nakladka = (geo, mat) => {
+  const m = new THREE.Mesh(geo, mat);
+  Object.assign(m.userData, { bezSzkicu: true, bezOdbicia: true, swiatloTaksowki: true });
+  m.raycast = () => {};
+  return m;
+};
+const ustawMaterial = (m, rodzaj, s) => m.color.copy(KOLORY_SWIATEL[rodzaj]).multiplyScalar(jasnoscSwiatla(s, rodzaj));
+const jasnoscMaterialu = (m) => Math.max(m.color.r, m.color.g, m.color.b);
+
+/**
+ * Światła jadącej taksówki (src/jazda.js): grupa nakładek na reflektory, tylne światła i lampę TAXI w układzie auta
+ * (jazda.js stawia ją razem z autem; osobno, bo taksówka ma najwyżej 16 siatek). ustaw(s): ile świecą (0 zgaszone);
+ * stan(): jasność każdego rodzaju (0, gdy zgaszone).
+ */
+export function swiatlaTaksowki(t) {
+  const M = materialy();
+  const mats = { reflektor: matSwiatla(KOLORY_SWIATEL.reflektor), tyl: matSwiatla(KOLORY_SWIATEL.tyl), kogut: matSwiatla(KOLORY_SWIATEL.kogut, M.kogut.map) };
+  const grupa = new THREE.Group();
+  grupa.name = 'swiatla-jazdy';
+  const RODZAJ = { reflektor: 'reflektor', 'swiatlo-tyl': 'tyl', kogut: 'kogut' };
+  for (const c of t.children) {
+    const rodzaj = RODZAJ[c.name];
+    if (!rodzaj) continue;
+    const n = nakladka(c.geometry, mats[rodzaj]);
+    n.name = c.name + '-swiatlo';
+    n.position.copy(c.position);
+    n.rotation.copy(c.rotation);
+    grupa.add(n);
+  }
+  let swieci = false;
+  return {
+    grupa,
+    ustaw(s) {
+      swieci = s > SWIECI_OD;
+      grupa.visible = swieci;
+      for (const [rodzaj, m] of Object.entries(mats)) ustawMaterial(m, rodzaj, s);
+    },
+    stan: () => ({ reflektory: swieci ? jasnoscMaterialu(mats.reflektor) : 0, tylne: swieci ? jasnoscMaterialu(mats.tyl) : 0, kogut: swieci ? jasnoscMaterialu(mats.kogut) : 0 }),
+  };
+}
+
+/**
+ * Lampy TAXI stojących taksówek (#62: nocą i o zmierzchu świecą, reflektory zgaszone): jedna siatka na wszystkie
+ * (InstancedMesh, jedno wywołanie rysowania) w tej samej grupie co taksówki (ich macierze względem niej).
+ */
+export function kogutySwiatlo(taksowki) {
+  const mat = matSwiatla(KOLORY_SWIATEL.kogut, materialy().kogut.map);
+  const im = new THREE.InstancedMesh(geoLampy(), mat, taksowki.length);
+  Object.assign(im.userData, { bezSzkicu: true, bezOdbicia: true, swiatloTaksowki: true });
+  im.raycast = () => {};
+  im.name = 'koguty-swiatlo';
+  const mx = new THREE.Matrix4();
+  taksowki.forEach((t, i) => {
+    const l = t.getObjectByName('kogut');
+    t.updateMatrix();
+    l.updateMatrix();
+    im.setMatrixAt(i, mx.multiplyMatrices(t.matrix, l.matrix));
+  });
+  im.computeBoundingSphere();
+  const ustaw = (p) => {
+    const s = p.swiatla ?? 0;
+    im.visible = s > SWIECI_OD;
+    ustawMaterial(mat, 'kogut', s);
+  };
+  ustaw(paleta());
+  naZmiane(ustaw);
+  return im;
 }
