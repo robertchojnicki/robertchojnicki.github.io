@@ -108,6 +108,12 @@ const GLSL_MGLA = /* glsl */ `
 const MGLA_TLA = 0.5;
 const MGLA_KRESEK_TLA = 0.5;
 
+// Kreskowanie cienia (zgłoszenie #66): wariant C wybrany przez właściciela (ton tuszem w plamach i kilka kresek
+// akcentu, gęściej przy krawędziach ściany), na całej scenie. Dawny równy szraf zostaje tylko do porównań pod
+// ?kreska=stary (jedna definicja w shaderze ścian, taka sama dla całej strony).
+export const WARIANT_KRESKI = (new URLSearchParams(location.search).get('kreska') || '').toLowerCase() === 'stary' ? 'stary' : 'c';
+const KRESKA_DEF = WARIANT_KRESKI === 'stary' ? '#define SZ_KRESKA_STARY\n' : '';
+
 // Wygląd szkicu na ścianie: podkład z fakturą płótna, linie pięter, obrysy okien, trochę kreskowania.
 const GLSL_SCIANA = /* glsl */ `
   uniform vec3 uPapier;
@@ -145,6 +151,107 @@ const GLSL_SCIANA = /* glsl */ `
     float k = (1.0 - smoothstep(pol, pol + fwc, abs(hc - idc))) * (mod(idc, 2.0) < 0.5 ? 1.0 : 1.0 - fract(poz));
     return k * (1.0 - smoothstep(4.0, 6.0, poz));
   }
+#ifndef SZ_KRESKA_STARY
+  // Kreskowanie cienia „jak u rysownika” (zgłoszenie #66, wariant C):
+  // kreski z przerwami, różnej długości i nacisku, gęstsze przy krawędziach ściany (koniec fasady, góra, pod gzymsem
+  // piętra), rzadsze na środku; z daleka zamiast kresek delikatny ton. Wszystko w przestrzeni świata, bez czasu,
+  // więc wzór stoi przy obrocie kamery i zmianie pory (poziom szczegółu przechodzi płynnie, jak w kreskowanieCienia).
+  // Ściany ukośne: współrzędna wzdłuż ściany to rzut na jej poziomą styczną (nie x albo z jak w hor), więc pola
+  // i kąt kresek są te same na ścianie pod każdym kątem. Liczone przed rozgałęzieniem, razem z pochodnymi.
+  float szHorS;
+  vec2 szFwSY; // fwidth wzdłuż ściany i w pionie, liczone przed rozgałęzieniem (pochodne w if są niezdefiniowane)
+  float szMapaS(vec2 xz) {
+    vec2 uv = (xz - uMapaObszar.xy) * uMapaObszar.zw;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
+    return step(0.5, texture2D(uMapaDetali, uv).b);
+  }
+  // Bliskość krawędzi (0..1): x koniec fasady (kawałek dalej wzdłuż ściany nie ma już ściany budynku), y góra fasady,
+  // z spód gzymsu piętra (pod linią piętra, gdzie wystają gzymsy i balkony). Brzeg strefy poszarpany szumem.
+  // Końce i góra z kanałów B i A mapy (ściany modeli z kreskowaniem, MapaDetali.dodajSciany), nie ze strefy detali:
+  // ściana ciągnie się dalej niż jej detale, a koniec strefy w środku ściany dawał szew.
+  // siatka: x wysokość pierwszej linii piętra, y wysokość piętra, z przesunięcie przęseł wzdłuż ściany (m); ściany
+  // z detalami mają siatkę 3,2 + 3,05 m jak warstwa detali, tło własną na każdej ścianie (wygladTla).
+  vec3 szBrzegi(vec3 p, vec3 n, bool mapa, vec3 siatka) {
+    float lq = mod(p.y - siatka.x, siatka.y);
+    float gzyms = 1.0 - smoothstep(0.15, 1.1, siatka.y - lq);
+    if (!mapa) return vec3(0.0, 0.0, gzyms);
+    vec2 uv = (p.xz - uMapaObszar.xy) * uMapaObszar.zw;
+    // poza mapą nie ma ścian z kreskowaniem (krawędź mapy przez clamp dałaby tam fałszywy koniec fasady)
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0, 0.0, gzyms);
+    vec4 mD = texture2D(uMapaDetali, uv);
+    if (mD.b < 0.5) return vec3(0.0, 0.0, gzyms);
+    vec2 t2 = normalize(vec2(-n.z, n.x) + 1e-5);
+    float r = 0.5 * szSzum(p * 1.3 + 4.0);
+    float bok = 0.0;
+    for (int i = 0; i < 3; i++) {
+      float d = 1.1 + 0.75 * float(i) + r;
+      bok += (1.0 - min(szMapaS(p.xz + t2 * d), szMapaS(p.xz - t2 * d))) / 3.0;
+    }
+    float gora = 1.0 - smoothstep(0.5, 2.6 + r, mD.a * 127.5 - p.y);
+    return vec3(bok, gora, gzyms);
+  }
+  // Kreskowanie blokami, jak rysownik: ściana podzielona na pola (przęsło ok. 1,8 m wzdłuż ściany, przesunięte w każdym
+  // piętrze, i piętro z siatki ściany). W polu jeden blok równoległych kresek wisi spod gzymsu w dół, na głębokość
+  // zależną od gęstości: przy końcu fasady i pod dachem całe piętro, na środku ściany płytko albo wcale. Kąt bloku
+  // trochę inny w każdym polu, kreski w bloku kończą się nierówno (różna długość), mają swój nacisk i gasną ku dołowi.
+  // Rozsiane po ścianie pojedyncze kreski wyglądały jak deszcz, a równy szraf jak tapeta.
+  // wsp: x gęstość bazowa, y rozrzut losowy pola, z waga końca fasady, w waga góry fasady; b: szBrzegi w tym punkcie
+  // (liczone raz na piksel dla wszystkich warstw wariantu). Gęstość liczy się w punkcie piksela, nie w środku pola,
+  // więc przy końcu fasady dół bloku bywa lekko pochylony albo falisty; to zamierzona nierówność, nie szum.
+  // Poziom szczegółu jak w kreskowanieCienia: co druga linia gaśnie płynnie, gdy linie są bliżej niż minPx pikseli;
+  // los zależy od numeru linii na najgęstszym poziomie, więc linie, które zostają, się nie zmieniają.
+  float blokKresek(vec3 p, float hor, float kat0, float odstep, float minPx, float ziarno, vec4 wsp, vec3 b, vec3 siatka) {
+    float pietro = floor((p.y - siatka.x) / siatka.y);
+    float hp = szHash(vec3(pietro, ziarno, 3.0));
+    float xq = (hor + siatka.z + 1.8 * hp) / 1.8;
+    vec2 pole = vec2(floor(xq), pietro);
+    float hpole = szHash(vec3(pole, ziarno + 9.0));
+    float gest = clamp(wsp.x + wsp.y * hpole + wsp.z * b.x + wsp.w * b.y, 0.0, 1.0);
+    float kat = kat0 + 0.3 * (szHash(vec3(pole, ziarno + 5.0)) - 0.5);
+    vec2 d = vec2(cos(kat), sin(kat)), m = vec2(-d.y, d.x);
+    vec2 sy = vec2(hor, p.y);
+    float fw = (abs(m.x) * szFwSY.x + abs(m.y) * szFwSY.y) / odstep;
+    float poz = log2(max(1.0, fw * minPx));
+    float sk = exp2(floor(poz));
+    float u = dot(sy, m) / (odstep * sk);
+    float fwc = fw / sk;
+    float idc = floor(u + 0.5);
+    float hl = szHash(vec3(idc * sk, pole.x * 7.0 + pole.y, ziarno));
+    // głębokość kreski spod gzymsu (m) i jej boki w polu: każda kreska trochę inna
+    // (kwadrat gęstości: pola na środku ściany płytko pod gzymsem, przy krawędziach dalej całe piętro)
+    float glab = siatka.y * gest * gest * (0.7 + 0.6 * hl);
+    float podGzymsem = siatka.x + siatka.y * (pietro + 1.0) - 0.06 - p.y;
+    float wPolu = fract(xq) * 1.8;
+    // brzegi bloku miękkie na ok. 1,5 piksela (z daleka bez schodków, które chodziłyby przy obrocie)
+    float mx = max(0.05, 1.5 * szFwSY.x), my = max(0.05, 1.5 * szFwSY.y);
+    float boki = smoothstep(0.0, mx, wPolu - 0.25 * fract(hl * 5.3)) * smoothstep(0.0, mx, 1.8 - 0.25 * fract(hl * 9.7) - wPolu);
+    float wBloku = smoothstep(0.0, my, podGzymsem) * smoothstep(0.0, max(0.2, my), glab - podGzymsem) * boki * step(0.1, fract(hl * 3.3));
+    float nacisk = (0.5 + 0.5 * fract(hl * 13.1)) * (0.75 + 0.25 * gest);
+    float dol = smoothstep(0.0, 0.6, glab - podGzymsem); // ku dołowi kreska słabnie i cienieje
+    float pol = max(0.06, 0.5 * fwc) * (0.55 + 0.45 * nacisk) * (0.6 + 0.4 * dol);
+    float k = 1.0 - smoothstep(pol, pol + fwc, abs(u - idc));
+    k *= wBloku * nacisk * (0.5 + 0.5 * dol) * (mod(idc, 2.0) < 0.5 ? 1.0 : 1.0 - fract(poz));
+    return k * (1.0 - smoothstep(2.5, 4.0, poz));
+  }
+  // Tusz cienia (0..1): kreski i ton. mapa: czy szukać końców fasady w mapie detali (tło jej nie ma),
+  // siatka: piętra i przęsła ściany (patrz szBrzegi).
+  // Nocą tusz jest jasny na ciemnym papierze: ton ściszony, żeby strona cienia nie wyszła jaśniejsza od strony światła
+  // (jak w wygladTla: papier nocy ma jasność ok. 0,06, dnia ok. 0,5); przejście płynne, bez skoku przy zmianie pory
+  float szCiszejNoca() { return 1.0 - 0.7 * (1.0 - smoothstep(0.15, 0.25, dot(uPapier, vec3(0.3333)))); }
+  // Ton cienia w plamach: z bliska podkład pod kreskami (kreskiRysownika), z daleka sam, gdzie szczegóły ściany gasną
+  // (wygladSzkicu, detal < 1), więc przejście jest płynne, a ściana w cieniu nie robi się z odległości papierowo jasna.
+  float tonDaleko(vec3 p) { return (0.1 + 0.12 * szSzum(p * 0.3 + 11.0)) * szCiszejNoca(); }
+  float kreskiRysownika(vec3 p, vec3 n, float hor, float minPx, bool mapa, vec3 siatka) {
+    vec3 b = szBrzegi(p, n, mapa, siatka);
+    // C: ton (laserunek tuszem w plamach, ciemniejszy pod gzymsem i przy krawędziach) i kilka kresek akcentu: krótkie
+    // poziome pod gzymsami części pól, pionowe przy końcu fasady
+    float k = 0.85 * blokKresek(p, hor, 0.12, 0.07, minPx, 4.0, vec4(0.15, 0.45, 0.3, 0.3), b, siatka);
+    k = max(k, 0.8 * blokKresek(p, hor, 1.45, 0.1, minPx, 5.0, vec4(-0.5, 0.2, 1.3, 0.2), b, siatka));
+    // ton ciemniejszy pod gzymsem i przy krawędziach
+    float ton = tonDaleko(p) + (0.12 * b.z + 0.06 * max(b.x, b.y)) * szCiszejNoca();
+    return max(k, ton);
+  }
+#endif
 #ifdef SZ_TLO
   // Bryły tła (dane CSDI, zgłoszenie #36): ten sam język co fasady z warstwą detali, w uproszczeniu i tym prościej,
   // im dalej. Siatka okien (przęsło 1,9 m, piętro 3,05 m) z obrysem, część z podziałem szyby, pod częścią okien
@@ -214,7 +321,11 @@ const GLSL_SCIANA = /* glsl */ `
     parter = max(parter, kreskaSdf(abs(fract(hor / 3.8 + 0.5) - 0.5) * 3.8, pxX, wx * 0.8) * step(p.y, 4.6) * 0.6 * lodPlama);
     pietro = max(pietro * lodObrys, parter * step(p.y, 4.7));
     float cien = 1.0 - smoothstep(-0.3, 0.05, dot(n, uSwiatlo));
+  #ifndef SZ_KRESKA_STARY
+    float kresk = cien > 0.0 ? kreskiRysownika(p, n, szHorS, 9.0, false, vec3(3.2, krok.y, 1.9 * hSciany)) * cien * 0.75 : 0.0;
+  #else
     float kresk = kreskowanieCienia(p, hor, fwCien, 9.0) * cien * 0.65;
+  #endif
     papier *= 1.0 - 0.07 * cien; // strona cienia trochę ciemniejsza: bryła ma dwie strony także tam, gdzie kreskowanie gaśnie
     float tusz = max(max(fasada * lodPlama, pietro), kresk);
     tusz = max(tusz, liniePieterDaleko(p, hor, pxY) * (1.0 - lodObrys));
@@ -237,7 +348,14 @@ const GLSL_SCIANA = /* glsl */ `
     // bardzo daleko (piksel ponad ~10 cm, ok. 100 m od oka) szczegóły gasną płynnie, a dalej liczy się sam grunt (taniej)
     float detal = 1.0 - smoothstep(0.1, 0.16, px);
     float pionowa = step(abs(n.y), 0.7); // ściana (nie dach, nie jezdnia)
+  #if defined(SZ_CIEN) && !defined(SZ_KRESKA_STARY)
+    // kreskowanie cienia na całej ścianie budynku odwróconej od światła, nie tylko w strefie detali (koniec strefy
+    // w środku ściany dawał szew), a z daleka, gdzie szczegóły gasną, zostaje sam ton
+    float cienS = pionowa * (1.0 - smoothstep(-0.3, 0.05, dot(n, uSwiatlo)));
+    if (detal <= 0.0) return mix(uPapier * (0.76 + 0.42 * duze), uTusz, max(pionowa * liniePieterDaleko(p, hor, px), cienS > 0.0 ? tonDaleko(p) * cienS : 0.0));
+  #else
     if (detal <= 0.0) return mix(uPapier * (0.76 + 0.42 * duze), uTusz, pionowa * liniePieterDaleko(p, hor, px));
+  #endif
     float slady = szSzum(vec3((hor + p.y) * 0.5, (p.y - hor) * 3.5, 2.0));
     float splot = sin(hor * 105.0) * sin(p.y * 105.0) * (1.0 - smoothstep(0.012, 0.03, px));
     float ziarno = 0.76 + 0.42 * duze + 0.1 * (slady - 0.5) + 0.04 * splot;
@@ -272,18 +390,34 @@ const GLSL_SCIANA = /* glsl */ `
     okno *= 1.0 - wDetalach;
     // tylko ściany budynków próbki (SZ_CIEN): szyldy i reszta w strefie bez kreskowania, inaczej znaki małych
     // szyldów (np. 參茸海味 od Portland) ginęły pod kreskami
-  #ifdef SZ_CIEN
+  #if defined(SZ_CIEN) && !defined(SZ_KRESKA_STARY)
+    float cien = cienS;
+  #elif defined(SZ_CIEN)
     float cien = wDetalach * (1.0 - smoothstep(-0.3, 0.05, dot(n, uSwiatlo)));
   #else
     float cien = 0.0;
   #endif
+  #ifndef SZ_KRESKA_STARY
+    float kreskCien = cien > 0.0 ? kreskiRysownika(p, n, szHorS, 5.0, true, vec3(3.2, 3.05, 0.0)) * cien : 0.0;
+  #else
     float kreskCien = kreskowanieCienia(p, hor, fwCien, 5.0) * cien * 0.9;
+  #endif
     // kreskowanie po skosie w kilku plamach (cień)
     float plama = smoothstep(0.58, 0.72, szSzum(p * 0.16 + 9.0));
     float k = abs(fract((hor + p.y) * 2.4) - 0.5) / 2.4;
+  #ifndef SZ_KRESKA_STARY
+    // od #66 bez plam równych kresek po skosie: strona światła czysta, cień robi kreskiRysownika
+    float kresk = 0.0;
+  #else
     float kresk = kreskaSdf(k, px, w * 0.7) * plama * 0.3;
+  #endif
     float tusz = max(max(max(pietro, okno), kresk), kreskCien);
+  #if defined(SZ_CIEN) && !defined(SZ_KRESKA_STARY)
+    float tonD = cien > 0.0 && detal < 1.0 ? tonDaleko(p) * cien : 0.0;
+    return mix(papier, uTusz, max(tusz * detal, max(liniePieterDaleko(p, hor, px), tonD) * (1.0 - detal)));
+  #else
     return mix(papier, uTusz, max(tusz * detal, liniePieterDaleko(p, hor, px) * (1.0 - detal)));
+  #endif
   }
 `;
 
@@ -730,7 +864,7 @@ export function naszkicuj(scena, szyldy = [], { caly = CALY_SZKIC, neony = true 
           }`,
         );
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vPozW;\nvarying vec3 vNormW;\nuniform float uMglaMax;\n' + GLSL_MASKA + GLSL_SCIANA)
+        .replace('#include <common>', '#include <common>\nvarying vec3 vPozW;\nvarying vec3 vNormW;\nuniform float uMglaMax;\n' + KRESKA_DEF + GLSL_MASKA + GLSL_SCIANA)
         .replace(
           '#include <opaque_fragment>',
           `{
@@ -745,6 +879,14 @@ export function naszkicuj(scena, szyldy = [], { caly = CALY_SZKIC, neony = true 
             float szFwCien = fwidth((vPozW.y - szHor * 0.8) * 5.0);
             #ifdef SZ_TLO
               szFwTlo = vec2(fwidth(szHor), fwidth(vPozW.y));
+            #endif
+            #ifndef SZ_KRESKA_STARY
+              // styczna ze znakiem jak hor: na ścianach wzdłuż osi szHorS == szHor (siatka tła i okien bez zmian).
+              // Znak zmienia się przy 45 stopniach: na płaskiej ścianie normalna jest stała, więc skok wypada tylko na
+              // krawędzi dwóch ścian; ściana prawie dokładnie pod 45 stopni z wygładzoną normalną mogłaby dostać pas.
+              vec2 szT = vec2(-szNormalna.z, szNormalna.x) * (abs(szNormalna.x) > abs(szNormalna.z) ? sign(szNormalna.x) : -sign(szNormalna.z));
+              szHorS = dot(vPozW.xz, normalize(szT + 1e-5));
+              szFwSY = vec2(fwidth(szHorS), fwidth(vPozW.y));
             #endif
             float suchy, t;
             float m = maskaSzkicu(vPozW, suchy, t);
@@ -1007,7 +1149,10 @@ export function naszkicuj(scena, szyldy = [], { caly = CALY_SZKIC, neony = true 
       // z normalnymi; flagę trzeba ustawić przed pierwszym przerob (później nie zmieni już programu).
       if (!o.geometry.attributes.normal) doPrzerobki.forEach((m) => (m.userData.szkicPlaska = true));
       // kreskowanie strony cienia tylko na ścianach budynków z warstwą detali (flaga przed pierwszym przerob)
-      if (caly && SCIANY_DETALI.includes(o.name)) doPrzerobki.forEach((m) => (m.userData.szkicCien = true));
+      if (caly && SCIANY_DETALI.includes(o.name)) {
+        doPrzerobki.forEach((m) => (m.userData.szkicCien = true));
+        mapaDetali.dodajSciany(o); // koniec i góra fasady dla kreskowania cienia (kanały B i A mapy)
+      }
       doPrzerobki.forEach(przerob);
       if (tlo) {
         noweKreskiTla.push(...konturyTla(o, los));
@@ -1174,5 +1319,5 @@ export function naszkicuj(scena, szyldy = [], { caly = CALY_SZKIC, neony = true 
 
   // jedna taksówka jedzie (zgłoszenie #54), dodawana po pierwszym obrazie (main.js), rysunek w odswiez (wyżej)
   const dodajJazde = caly ? () => dodajJadacaTaksowke(scena) : null;
-  return { kreski: kreskiGrupa, przechodnie, odswiez, dodajJazde, ileKresek: () => kresek, wygaszoneSzyldy: wygaszone, uniformy: wspolne, ustawMotyw, detale, przechodnieTusz: matTuszPrzechodniow };
+  return { kreska: WARIANT_KRESKI, mapaDetali, swiatloSzkicu: uSwiatlo, kreski: kreskiGrupa, przechodnie, odswiez, dodajJazde, ileKresek: () => kresek, wygaszoneSzyldy: wygaszone, uniformy: wspolne, ustawMotyw, detale, przechodnieTusz: matTuszPrzechodniow };
 }

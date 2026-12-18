@@ -868,8 +868,9 @@ class Rzut {
 
 /**
  * Mapa detali: rzut z góry (komórki 0,5 m), gdzie leżą fasady z warstwą detali. Shader ściany (szkic.js) nie rysuje
- * tam ogólnych okien i kreskuje stronę cienia. Kanał R: fasada z detalem w promieniu ok. 1 m; G: do jakiej
- * wysokości (co 0,5 m), wyżej zostają okna z shadera.
+ * tam ogólnych okien. Kanał R: fasada z detalem w promieniu ok. 1 m; G: do jakiej wysokości (co 0,5 m), wyżej
+ * zostają okna z shadera. Kanał B: ściana budynku z kreskowaniem cienia w promieniu ok. 1 m (dodajSciany, z trójkątów
+ * modelu), A: do jakiej wysokości sięga ta ściana (co 0,5 m); z nich shader bierze koniec i górę fasady (#66).
  */
 export class MapaDetali {
   constructor() {
@@ -894,8 +895,59 @@ export class MapaDetali {
           const q = 4 * (j * this.szer + i);
           this.dane[q] = 255;
           this.dane[q + 1] = Math.max(this.dane[q + 1], g);
-          this.dane[q + 3] = 255;
         }
+      }
+    }
+    this.tekstura.needsUpdate = true;
+  }
+  // Ściany budynku z siatki o (trójkąty prawie pionowe): ich rzut z góry to odcinek, a wysokość to najwyższy wierzchołek.
+  // Najpierw rdzeń (komórki, przez które idzie ściana, z najwyższą wysokością), potem raz poszerzenie o ok. 1 m
+  // w prostokącie zmienionych komórek, więc wiele drobnych trójkątów jednej ściany kosztuje mało.
+  dodajSciany(o) {
+    const P = o.geometry.attributes.position, I = o.geometry.index;
+    if (!P) return;
+    if (!this.rdzen) this.rdzen = new Uint8Array(this.szer * this.dl);
+    o.updateWorldMatrix(true, false);
+    const m = o.matrixWorld, k = this.kom;
+    const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+    let i0 = this.szer, i1 = -1, j0 = this.dl, j1 = -1;
+    const n = I ? I.count : P.count;
+    for (let t = 0; t + 2 < n; t += 3) {
+      A.fromBufferAttribute(P, I ? I.getX(t) : t).applyMatrix4(m);
+      B.fromBufferAttribute(P, I ? I.getX(t + 1) : t + 1).applyMatrix4(m);
+      C.fromBufferAttribute(P, I ? I.getX(t + 2) : t + 2).applyMatrix4(m);
+      e1.subVectors(B, A).cross(e2.subVectors(C, A));
+      const dl = e1.length();
+      if (dl < 1e-6 || Math.abs(e1.y) > 0.3 * dl) continue; // dach, podłoga albo zdegenerowany
+      // rzut trójkąta na ziemię: odcinek między najdalszymi wierzchołkami
+      let [p, q] = [A, B];
+      const d = (u, v) => Math.hypot(u.x - v.x, u.z - v.z);
+      if (d(B, C) > d(p, q)) [p, q] = [B, C];
+      if (d(A, C) > d(p, q)) [p, q] = [A, C];
+      const h = Math.min(255, Math.ceil(Math.max(A.y, B.y, C.y) / 0.5));
+      const L = d(p, q);
+      for (let s = 0; s <= L; s += k / 2) {
+        const f = L > 0 ? s / L : 0;
+        const i = Math.floor((p.x + (q.x - p.x) * f - this.x0) / k), j = Math.floor((p.z + (q.z - p.z) * f - this.z0) / k);
+        if (i < 0 || j < 0 || i >= this.szer || j >= this.dl) continue;
+        const c = j * this.szer + i;
+        if (this.rdzen[c] >= h) continue;
+        this.rdzen[c] = h;
+        if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j;
+      }
+    }
+    if (i1 < 0) return;
+    const r = Math.ceil(1.0 / k);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const h = this.rdzen[j * this.szer + i];
+      if (!h) continue;
+      for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+        if ((di * di + dj * dj) * k * k > 1.0) continue;
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= this.szer || jj >= this.dl) continue;
+        const q4 = 4 * (jj * this.szer + ii);
+        this.dane[q4 + 2] = 255;
+        if (this.dane[q4 + 3] < h) this.dane[q4 + 3] = h;
       }
     }
     this.tekstura.needsUpdate = true;
