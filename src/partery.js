@@ -750,6 +750,7 @@ const OKO = [1.0, -1.5];
 const YAW_STARTU = 2.2;
 const KAT_KADRU = (100 * Math.PI) / 180; // szerokość kadru 1440x900 przy fov 68 to ok. 94 stopnie
 const ZASIEG_WIDOKU = 62;
+const ZASIEG_DODATKOWYCH = 95; // sklepy przed bryłami CSDI z src/budynki.js (#104)
 const JEDZENIE = ['jadlodajnia', 'herbaciarnia', 'piekarnia']; // para z kuchni (src/para.js)
 const CICHE = ['roleta', 'polroleta'];
 const roznicaKata = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -764,23 +765,32 @@ const roznicaKata = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - 
 //    kuchni, src/para.js, potrzebuje tam co najmniej 3 źródeł z dala od szyldów projektów).
 function rozplanuj(odcinki, los) {
   const miejsca = [];
+  // odcinki dodatkowe (fronty brył CSDI z rysunkiem, src/budynki.js) dzielone i planowane własnym losem, po wszystkich innych:
+  // plan reszty makiety i stan wspólnego losu przy budowie sklepów (zbudujPartery) zostają takie jak bez nich
+  const losDodatkowych = losowe(20261218);
+  let losTeraz = los;
   odcinki.forEach((o, nr) => {
     const { dl, pkt } = uklad(o);
+    const los1 = o.dodatkowy ? losDodatkowych : los;
     let s = FILAR + 0.1, poz = 0, poprzednieWejscie = null;
     while (s < dl - FILAR - 1.3) {
       let wejscie = false, szer;
-      if (!o.cicho && poprzednieWejscie === false && los() < 0.16) { wejscie = true; szer = 1.5 + los() * 0.3; }
-      else szer = 2.6 + los() * 1.8;
+      // (bezWejsc: odcinki dalej niż ok. 80 m, src/budynki.js: wąskiego wejścia z tabliczką stamtąd nie widać)
+      if (!o.cicho && !o.bezWejsc && poprzednieWejscie === false && los1() < 0.16) { wejscie = true; szer = 1.5 + los1() * 0.3; }
+      else szer = 2.6 + los1() * 1.8;
       if (dl - FILAR - (s + szer) < 1.6) szer = dl - FILAR - s; // reszta odcinka: ten sam sklep szerzej
       // wąska reszta: wejście do budynku (albo mały sklepik, gdy wejście już jest obok); wejście szersze niż 2,2 m: sklep
-      if (szer < 2.2 && !poprzednieWejscie && !o.cicho) wejscie = true;
+      if (szer < 2.2 && !poprzednieWejscie && !o.cicho && !o.bezWejsc) wejscie = true;
       else if (wejscie && szer > 2.2) wejscie = false;
       const c = pkt(s + szer / 2, 0, 0);
       const dx = c[0] - OKO[0], dz = c[2] - OKO[1];
       const odl = Math.hypot(dx, dz), kat = Math.atan2(-dx, -dz); // kat jak yaw kamery (src/kamera.js)
       miejsca.push({
-        odcinek: nr, poz: poz++, s0: s, s1: s + szer, wejscie, cicho: !!o.cicho, markizy: o.markizy, x: c[0], z: c[2], odl, kat,
-        widac: odl < ZASIEG_WIDOKU && dx * o.n[0] + dz * o.n[1] < 0,
+        odcinek: nr, dodatkowy: !!o.dodatkowy, poz: poz++, s0: s, s1: s + szer, wejscie, cicho: !!o.cicho, markizy: o.markizy, x: c[0], z: c[2], odl, kat,
+        // (odcinek z własnym zasięgiem: fronty brył CSDI dalej niż 62 m, src/budynki.js)
+        widac: odl < (o.zasieg || ZASIEG_WIDOKU) && dx * o.n[0] + dz * o.n[1] < 0,
+        // widać z zasięgiem sklepów dodatkowych (do 95 m): kary między sklepem dodatkowym a każdym innym
+        widacDalej: odl < ZASIEG_DODATKOWYCH && dx * o.n[0] + dz * o.n[1] < 0,
       });
       poprzednieWejscie = wejscie;
       s += szer + FILAR;
@@ -789,10 +799,12 @@ function rozplanuj(odcinki, los) {
 
   const waga = (a, b) => {
     let w = 0;
-    if (a.widac && b.widac && roznicaKata(a.kat, b.kat) < KAT_KADRU) w += 100;
+    // (para ze sklepem dodatkowym: oba widać do 95 m; pary sklepów reszty makiety jak dotąd, plan reszty bez zmian)
+    const [wa, wb] = a.dodatkowy || b.dodatkowy ? [a.widacDalej, b.widacDalej] : [a.widac, b.widac];
+    if (wa && wb && roznicaKata(a.kat, b.kat) < KAT_KADRU) w += 100;
     // i po 40 za każdy z ośmiu kierunków patrzenia (co 45 stopni), w którego kadrze są oba: kara rośnie z liczbą
     // wspólnych kadrów, więc rodzaje rozkładają się równiej w każdym z nich
-    if (a.widac && b.widac) for (let k = 0; k < 8; k++) {
+    if (wa && wb) for (let k = 0; k < 8; k++) {
       const yaw = (k * Math.PI) / 4;
       if (roznicaKata(a.kat, yaw) < KAT_KADRU / 2 && roznicaKata(b.kat, yaw) < KAT_KADRU / 2) w += 40;
     }
@@ -805,29 +817,35 @@ function rozplanuj(odcinki, los) {
   const wybierz = (opcje, kara, wagaOpcji = () => 1) => {
     let najlepsza = opcje[0], min = Infinity;
     for (const o of opcje) {
-      const k = kara(o) + (5 * -Math.log(1 - los())) / wagaOpcji(o);
+      const k = kara(o) + (5 * -Math.log(1 - losTeraz())) / wagaOpcji(o);
       if (k < min) { min = k; najlepsza = o; }
     }
     return najlepsza;
   };
   const gotowe = [];
-  for (const m of [...miejsca].sort((a, b) => a.odl - b.odl)) {
+  for (const m of [...miejsca].sort((a, b) => a.dodatkowy - b.dodatkowy || a.odl - b.odl)) {
+    losTeraz = m.dodatkowy ? losDodatkowych : los;
     const obok = gotowe.map((g) => [g, waga(m, g)]).filter(([, w]) => w > 0);
     const kara = (czy) => obok.reduce((s, [g, w]) => s + (czy(g) ? w : 0), 0);
     const wKadrzeStartowym = m.widac && m.odl < 50 && roznicaKata(m.kat, YAW_STARTU) < 0.65;
     const jedzeniaWKadrze = gotowe.filter((g) => g.wKadrzeStartowym && JEDZENIE.includes(g.rodzaj)).length;
     m.wKadrzeStartowym = wKadrzeStartowym;
+    // (odcinek z listą bezNapisow: bez napisów wiszących szyldów, które z ulicy widać przed nim; src/budynki.js)
+    const napisyRodzaju = (n) => RODZAJE[n].napisy.filter((t) => !odcinki[m.odcinek].bezNapisow?.includes(t));
     m.rodzaj = m.wejscie ? 'wejscie' : wybierz(
       Object.keys(RODZAJE).filter((n) => RODZAJE[n].waga > 0 && (!m.cicho || CICHE.includes(n))),
-      // premia za jedzenie w kadrze startowym, dopóki nie ma tam 6 takich sklepów (część odpada przy szyldach projektów)
-      (n) => kara((g) => g.rodzaj === n) - (wKadrzeStartowym && jedzeniaWKadrze < 6 && JEDZENIE.includes(n) ? 400 : 0),
+      // premia za jedzenie w kadrze startowym, dopóki nie ma tam 6 takich sklepów (część odpada przy szyldach projektów);
+      // sklepy dodatkowe (do 95 m, w kadrze jest ich więcej): kara także za rodzaj, którego każdy napis już jest obok
+      (n) => kara((g) => g.rodzaj === n) - (wKadrzeStartowym && jedzeniaWKadrze < 6 && JEDZENIE.includes(n) ? 400 : 0) +
+        (m.dodatkowy && napisyRodzaju(n).length ? Math.min(...napisyRodzaju(n).map((t) => 10 * kara((g) => g.napis === t))) : 0),
       (n) => RODZAJE[n].waga,
     );
     const wzor = (u) => u.replace(/-lustro$/, ''); // ten sam wzór rolety prosto i w lustrze to wciąż ten sam wzór
     m.uklad = wybierz(uklady(m.rodzaj), (u) => kara((g) => g.rodzaj === m.rodzaj && g.uklad === u) + 0.5 * kara((g) => g.rodzaj === m.rodzaj && wzor(g.uklad) === wzor(u)));
     m.odcien = m.cicho ? SZARY : wybierz([...ODCIENIE.keys()], (k) => 0.2 * kara((g) => g.odcien === k) + 10 * kara((g) => g.odcien === k && g.rodzaj === m.rodzaj && g.uklad === m.uklad));
-    m.napis = wybierz(RODZAJE[m.rodzaj].napisy, (t) => 10 * kara((g) => g.napis === t));
-    m.markiza = m.markizy && !['wejscie', 'roleta'].includes(m.rodzaj) && los() < 0.45
+    const napisy = napisyRodzaju(m.rodzaj);
+    m.napis = wybierz(napisy.length ? napisy : RODZAJE[m.rodzaj].napisy, (t) => 10 * kara((g) => g.napis === t));
+    m.markiza = m.markizy && !['wejscie', 'roleta'].includes(m.rodzaj) && losTeraz() < 0.45
       // (bez markizy, gdy każdy wzór w tym kolorze już jest w pobliżu)
       ? wybierz([...MARKIZY, false], (st) => (st ? 0.3 * kara((g) => g.markiza === st) + 30 * kara((g) => g.markiza === st && g.odcien === m.odcien) : 150))
       : false;
@@ -921,7 +939,9 @@ function ustawUniformy(u, p, noc) {
 
 /**
  * Buduje sklepy w parterach. Wołane raz, po szkicu (main.js). maleTekstury: telefon (atlas w połowie rozdzielczości).
- * Zwraca obiekt dla testów i konsoli (window.__makieta.partery).
+ * Zwraca obiekt dla testów i konsoli (window.__makieta.partery). Jego dodaj(odcinki) w drugiej fali dokłada sklepy
+ * przed frontami brył CSDI z rysunkiem (src/budynki.js): odcinki mają własny los i są planowane po wszystkich innych
+ * (z karą za powtórki wobec sklepów w tym samym kadrze), więc sklepy reszty makiety zostają takie same jak bez nich.
  */
 export function zbudujPartery(scena, { maleTekstury = false } = {}) {
   const t0 = performance.now();
@@ -939,7 +959,8 @@ export function zbudujPartery(scena, { maleTekstury = false } = {}) {
   uniforms.uAtlas.value = atlas;
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, fog: true, side: THREE.DoubleSide });
 
-  const los = losowe(20261214);
+  const LOS = 20261214;
+  const los = losowe(LOS);
   const plan = rozplanuj(ODCINKI, los);
   // dwie siatki jak dwie fale modeli w main.js: sklepy przed rogiem i pierzeją Portland (bohater, portland) od razu,
   // (przybliżenie prostokątem stref tych modeli z src/model.js, po środku odcinka)
@@ -948,11 +969,11 @@ export function zbudujPartery(scena, { maleTekstury = false } = {}) {
     const x = (o.a[0] + o.b[0]) / 2, z = (o.a[1] + o.b[1]) / 2;
     return x > -31 && x < -6.5 && z > -23 && z < 40;
   };
-  const budowy = [new Budowa(), new Budowa()];
   const lista = [];
-  ODCINKI.forEach((o, nr) => {
+  const buduj = (odcinki, plan, budowa, losBudowy, od = 0) => odcinki.forEach((o, i) => {
+    const nr = od + i;
     const { dl, pkt } = uklad(o);
-    const b = budowy[naPierwszejFali(o) ? 0 : 1];
+    const b = budowa(o);
     const sklepy = plan.filter((s) => s.odcinek === nr);
     // filary między sklepami i na końcach odcinka (od chodnika do góry kasetonu, lekko przed frontem)
     const filary = [FILAR / 2 + 0.05, ...sklepy.map((s) => s.s1 + FILAR / 2)];
@@ -960,7 +981,7 @@ export function zbudujPartery(scena, { maleTekstury = false } = {}) {
     // pas nad kasetonami (gzyms parteru)
     pudlo(b, pkt, [0, dl], [PODLOGA + GORA, PODLOGA + GORA + 0.12], [0, 0.24], { bez: ['dol'] });
     for (const s of sklepy) {
-      sklep(b, pkt, s, los);
+      sklep(b, pkt, s, losBudowy);
       const a = pkt(s.s0, 0, 0), bb = pkt(s.s1, 0, 0);
       lista.push({
         rodzaj: s.rodzaj, uklad: s.uklad, odcien: s.odcien, napis: s.napis, markiza: s.markiza, chodnik: s.chodnik,
@@ -970,6 +991,8 @@ export function zbudujPartery(scena, { maleTekstury = false } = {}) {
       });
     }
   });
+  const budowy = [new Budowa(), new Budowa()];
+  buduj(ODCINKI, plan, (o) => budowy[naPierwszejFali(o) ? 0 : 1], los);
 
   const grupa = new THREE.Group();
   grupa.name = 'partery';
@@ -989,11 +1012,29 @@ export function zbudujPartery(scena, { maleTekstury = false } = {}) {
   ustawMotyw(paleta());
   naZmiane(ustawMotyw);
 
-  return {
+  const wynik = {
     grupa,
     lista,
     // druga fala modeli doładowana (main.js): pokaż sklepy przed nią
     pokazTlo: () => { siatki[1].visible = true; },
+    // sklepy przed frontami brył CSDI z rysunkiem (src/budynki.js), w drugiej fali: plan od nowa tym samym losem (plan
+    // reszty jak wyżej, bo dodatkowe idą po wszystkich innych i mają własny los), budowa w trzeciej siatce własnym losem
+    dodaj: (dodatkowe) => {
+      if (!dodatkowe.length) return [];
+      const t = performance.now();
+      const odcinki = [...ODCINKI, ...dodatkowe.map((o) => ({ ...o, dodatkowy: true }))];
+      const plan2 = rozplanuj(odcinki, losowe(LOS)).filter((m) => m.dodatkowy);
+      const b = new Budowa();
+      const ile = lista.length;
+      buduj(odcinki.slice(ODCINKI.length), plan2, () => b, losowe(20261219), ODCINKI.length);
+      const siatka = new THREE.Mesh(b.geometria(), mat);
+      siatka.name = 'partery-sklepy-budynki';
+      siatka.raycast = () => {};
+      siatka.userData.bezOdbicia = true;
+      grupa.add(siatka);
+      wynik.ms.budynki = Math.round(performance.now() - t);
+      return lista.slice(ile);
+    },
     ms: { atlas: Math.round(t1 - t0), calosc: Math.round(performance.now() - t0) },
     // kolory, w których sklepy są teraz rysowane (test: nocą pod progiem poświaty)
     kolory: () => {
@@ -1001,4 +1042,5 @@ export function zbudujPartery(scena, { maleTekstury = false } = {}) {
       return { noc, max: +Math.max(...k.flatMap((c) => [c.r, c.g, c.b])).toFixed(3) };
     },
   };
+  return wynik;
 }

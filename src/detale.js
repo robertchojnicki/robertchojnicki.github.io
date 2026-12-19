@@ -30,7 +30,7 @@ const PIETRO0 = 3.2;
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Rysownik: lista kresek (format geometriaKresek z szkic.js) i bryły na papierze w jednej siatce. */
-class Rysunek {
+export class Rysunek {
   constructor(los) {
     this.los = los;
     // poziom detalu: 0 pełny (blisko, jak w próbce), 1 średni (bez rzeczy węższych niż 2-3 piksele), 2 daleki (same
@@ -110,7 +110,7 @@ class Rysunek {
 
 // --- elementy fasady; f(u, v, d): u wzdłuż fasady (m), v w górę od linii piętra, d od ściany na zewnątrz ---
 
-function okno(R, f, ile, typ, w, s, h) {
+export function okno(R, f, ile, typ, w, s, h) {
   const r = R.los;
   const u0 = -w / 2, u1 = w / 2, v0 = s, v1 = s + h;
   const p = (u, v, d = 0.015) => f(u, v, d);
@@ -178,7 +178,7 @@ function okno(R, f, ile, typ, w, s, h) {
 }
 
 // krata (klatka) przed oknem, 32 cm od ściany, z daszkiem
-function krata(R, f, ile, w, s, h) {
+export function krata(R, f, ile, w, s, h) {
   const g = 0.32, u0 = -w / 2 - 0.08, u1 = w / 2 + 0.08, v0 = s - 0.06, v1 = s + h + 0.06;
   const p = (u, v, d) => f(u, v, d);
   R.lamana([p(u0, v0, g), p(u1, v0, g), p(u1, v1, g), p(u0, v1, g)], 0.018, 0.85, true);
@@ -201,7 +201,7 @@ function krata(R, f, ile, w, s, h) {
 }
 
 // klimatyzator okienny na dwóch wspornikach, z kratką, odpływem i cieniem na ścianie
-function klimatyzator(R, f, ile, uc, vc, { wOknie = false } = {}) {
+export function klimatyzator(R, f, ile, uc, vc, { wOknie = false } = {}) {
   const w = 0.74, h = 0.48, g = wOknie ? 0.3 : 0.42;
   const u0 = uc - w / 2, u1 = uc + w / 2, v0 = vc - h / 2, v1 = vc + h / 2;
   const p = (u, v, d) => f(u, v, d);
@@ -237,7 +237,7 @@ const UBRANIA = [
   [[-0.17, 0], [0.17, 0], [0.17, -0.45], [-0.17, -0.45]], // ręcznik
   [[-0.12, 0], [0.12, 0], [0.13, -0.34], [-0.13, -0.34]], // podkoszulek
 ];
-function suszarka(R, f, ile, uc, v) {
+export function suszarka(R, f, ile, uc, v) {
   const n = 2 + Math.floor(R.los() * 2);
   const dl = 1.3 + R.los() * 0.5;
   for (let i = 0; i < n; i++) {
@@ -262,7 +262,7 @@ function suszarka(R, f, ile, uc, v) {
 }
 
 // balkon: płyta na papierze, balustrada z tralkami, drzwi balkonowe
-function balkon(R, f, ile, w) {
+export function balkon(R, f, ile, w) {
   const u0 = -w / 2 + 0.05, u1 = w / 2 - 0.05, g = 0.95;
   R.pudlo(f, [u0, u1], [-0.14, 0], [0.02, g], 0.02, 0.85);
   const p = (u, v, d) => f(u, v, d);
@@ -289,7 +289,7 @@ function balkon(R, f, ile, w) {
 }
 
 // wywietrznik (okrągła kratka) albo skrzynka licznika na ścianie
-function drobiazg(R, f, u, v) {
+export function drobiazg(R, f, u, v) {
   if (R.los() < 0.5) {
     const r = 0.13;
     R.krzywa((t) => f(u + r * Math.cos(t * 2 * Math.PI), v + r * Math.sin(t * 2 * Math.PI), 0.02), 12, 0.012, 0.7);
@@ -302,7 +302,7 @@ function drobiazg(R, f, u, v) {
 }
 
 // rura spustowa: dwie kreski, obejmy co 1,5 m, złączki na piętrach, kolano u góry
-function rura(R, f, ile, u, vOd, vDo) {
+export function rura(R, f, ile, u, vOd, vDo) {
   const d = 0.11, r = 0.05;
   R.krzywa((t) => f(u - r, vOd + t * (vDo - vOd), d), Math.ceil((vDo - vOd) / 3), 0.014, 0.75);
   R.krzywa((t) => f(u + r, vOd + t * (vDo - vOd), d), Math.ceil((vDo - vOd) / 3), 0.014, 0.75);
@@ -321,7 +321,7 @@ function rura(R, f, ile, u, vOd, vDo) {
 }
 
 // zbiornik na wodę na stelażu z drabinką; f: układ fasady na dachu (v od dachu, d w głąb dachu ujemne)
-function zbiornik(R, f, ile, uc, dc) {
+export function zbiornik(R, f, ile, uc, dc) {
   const w = 1.9, g = 1.3, h = 1.25, nogi = 1.0;
   R.pudlo(f, [uc - w / 2, uc + w / 2], [nogi, nogi + h], [dc - g / 2, dc + g / 2], 0.02, 0.85);
   // obręcze i właz
@@ -343,7 +343,7 @@ function zbiornik(R, f, ile, uc, dc) {
 }
 
 // antena telewizyjna: maszt z odciągami i poprzeczkami
-function antena(R, f, ile, uc, dc) {
+export function antena(R, f, ile, uc, dc) {
   const h = 3 + R.los() * 1.8;
   R.k(f(uc, 0, dc), f(uc, h, dc), 0.016, 0.8);
   const n = 3 + Math.floor(R.los() * 3);
@@ -358,7 +358,7 @@ function antena(R, f, ile, uc, dc) {
 }
 
 // nadbudówka klatki schodowej z drzwiami
-function nadbudowka(R, f, uc, dc) {
+export function nadbudowka(R, f, uc, dc) {
   R.pudlo(f, [uc - 1.2, uc + 1.2], [0, 2.4], [dc - 1.0, dc + 1.0], 0.02, 0.8);
   R.lamana([f(uc - 0.4, 0, dc + 1.005), f(uc - 0.4, 2.0, dc + 1.005), f(uc + 0.4, 2.0, dc + 1.005), f(uc + 0.4, 0, dc + 1.005)], 0.014, 0.7);
   R.lamana([f(uc - 1.35, 2.4, dc - 1.15), f(uc - 1.35, 2.55, dc + 1.15), f(uc + 1.35, 2.55, dc + 1.15)], 0.013, 0.6);
@@ -1043,11 +1043,11 @@ class MapaSzyldow {
   }
 }
 let mapaSzyldow = null;
-const szyldyKamery = () => (mapaSzyldow ||= new MapaSzyldow());
+export const szyldyKamery = () => (mapaSzyldow ||= new MapaSzyldow());
 // usuwa z rysunku kreski i trójkąty papieru, które z punktu startowego leżą w obrysie szyldu (mapa szyldów już
 // uzupełniona: w Rozlewanie zadaniem po kawałku, w próbce narożnika od razu)
 // (ile.szyldy: ile kresek było i ile wypadło, do testu, że filtr nie wycina całych fasad)
-function bezSzyldow(R, ile) {
+export function bezSzyldow(R, ile) {
   const M = szyldyKamery();
   const przed = R.kreski.length;
   R.kreski = R.kreski.filter(({ a, b }) => !M.zaslania(a.x, a.y, a.z) && !M.zaslania(b.x, b.y, b.z) && !M.zaslania((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2));

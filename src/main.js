@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { zbudujMiasto, zbudujNiebo } from './miasto.js';
+import { zbudujMiasto, zbudujNiebo, haszujTlo } from './miasto.js';
 import { zbudujUlice, klimatyzatory } from './ulica.js';
 import { zbudujNeony, migotanie } from './neony.js';
 import { KameraNaRogu } from './kamera.js';
@@ -24,6 +24,12 @@ import { wlaczPrzejscia } from './przejscie.js';
 
 // ?model=0 pokazuje samą makietę (do porównania); domyślnie róg z balkonem i pierzeja Portland są z Blendera (modele/*.glb)
 const zModelem = new URLSearchParams(location.search).get('model') !== '0';
+// Bryły CSDI widoczne z punktu kamery z dokładnością narożnika (zgłoszenia #65 i #104, src/budynki.js): bryła od razu,
+// rysunek fasady i sklepy w drugiej fali. Tylko ze szkicem (rysunek daje szkic; bez niego zostałaby goła bryła),
+// ?budynki=0 to dawne bryły CSDI z oknami z shadera, tylko do porównań. (?probka=65 z etapu 1 nic już nie zmienia.)
+const zBudynkami = zModelem && new URLSearchParams(location.search).get('szkic') !== '0'
+  && new URLSearchParams(location.search).get('budynki') !== '0';
+const modulBudynkow = zBudynkami ? import('./budynki.js').catch((err) => (console.error('budynki:', err), null)) : null;
 const pomin = zModelem ? wStrefie : undefined;
 // Telefon i tablet (palec zamiast myszy albo mały ekran): mniejsze tekstury modeli, żeby nie zabrakło pamięci
 // karty graficznej (iPhone). ?tekstury=male / ?tekstury=pelne wymusza wybór (do porównań).
@@ -521,11 +527,31 @@ const model = zModelem ? Promise.all(PIERWSZE.map((f) => zKrokiem(wczytaj(f), WA
 // szkic.js równolegle z modelami (opis wyżej, przy zeSzkicem)
 const modulSzkicu = zeSzkicem ? import('./szkic.js').catch((err) => console.error('szkic:', err)) : Promise.resolve(null);
 
-Promise.all([zKrokiem(zbudujMiasto(scena, { pomin }), WAGI.miasto), model, zeSzkicem ? zKrokiem(modulSzkicu, WAGI.szkic) : modulSzkicu])
-  .then(([{ budynki, tlo }, , m]) => {
+// (bryły z rysunkiem, src/budynki.js, wydzielone z siatki brył CSDI; tylko gdy są oba moduły: budynków i szkicu;
+// pliki brył pobierają się od razu, wydzielenie i hasz tła czekają na moduły)
+const zBrylami = modulBudynkow ? Promise.all([modulBudynkow, modulSzkicu]).then(([b, sz]) => (b && sz ? b : null)) : null;
+const miasto = zBrylami
+  ? zbudujMiasto(scena, { pomin, wydziel: zBrylami.then((b) => b?.BRYLY || null), haszDaleko: zBrylami.then((b) => !!b) })
+  : zbudujMiasto(scena, { pomin });
+Promise.all([zKrokiem(miasto, WAGI.miasto), model, zeSzkicem ? zKrokiem(modulSzkicu, WAGI.szkic) : modulSzkicu, modulBudynkow])
+  .then(([{ budynki, tlo, wydzielone }, , m, modBudynkow]) => {
     if (tlo) tlo.userData.bezOdbicia = true;
     klimatyzatory(ulica, budynki, pomin);
     let s = null;
+    // bryły z rysunkiem: siatka ścian od razu (szkic ją przerobi), rysunek w drugiej fali
+    let bryly = null;
+    try {
+      if (modBudynkow && m) bryly = modBudynkow.zbudujBryly(scena, wydzielone);
+    } catch (err) {
+      console.error('budynki:', err);
+      // bez dziury w miejscu brył: wydzielone trójkąty wracają jako zwykłe bryły tła
+      if (wydzielone?.size) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(Float32Array.from([...wydzielone.values()].flatMap((t) => [...t])), 3));
+        geo.computeVertexNormals();
+        budynki.add(new THREE.Mesh(geo, budynki.material));
+      }
+    }
     if (m) {
       try {
         s = window.__makieta.szkic = m.naszkicuj(scena, wszystkie, { neony: neonySzkicem });
@@ -590,7 +616,28 @@ Promise.all([zKrokiem(zbudujMiasto(scena, { pomin }), WAGI.miasto), model, zeSzk
     // ładowania większymi kawałkami (klatek nikt nie widzi), po Start znowu po 6 ms
     if (s?.detale && !startPokazany) s.detale.budzetMs = BUDZET_DETALI_ZA_EKRANEM;
     const gotoweDetale = s?.detale ? zKrokiem(gotoweTlo.then(() => czekajAz(() => s.detale.gotowe || bladTla)), WAGI.detale) : Promise.resolve();
-    Promise.all([gotowyRuch, gotowiPrzechodnie, gotoweTlo, gotoweDetale])
+    // rysunek budynków z brył CSDI i ich sklepy (src/budynki.js): w drugiej fali, po otoczeniu i warstwie detali
+    // (mapa szyldów do wycinania kresek za szyldami jest wtedy pełna, a uzupełnianie jej kosztowało ok. 80 ms w jednej
+    // klatce), w osobnym zadaniu
+    const gotoweBudynki = bryly && s?.dodajDetale ? gotoweDetale.then(() => new Promise((ok) => setTimeout(ok, 0))).then(() => {
+      try {
+        window.__makieta.budynki = modBudynkow.narysuj(scena, { szkic: s, partery: window.__makieta.partery });
+        window.__makieta.budynki.bryly = bryly;
+      } catch (err) {
+        console.error('budynki:', err);
+      }
+    }) : Promise.resolve();
+    // bryły tła daleko (src/miasto.js haszujTlo): siatka pięter i okna na bryłę, rzeczy na dachach z konturami szkicu;
+    // w drugiej fali, także gdy rysunek budynków się nie udał
+    const gotowyHasz = tlo?.geometry.userData.doHaszu ? gotoweDetale.then(() => new Promise((ok) => setTimeout(ok, 0))).then(() => {
+      try {
+        const rzeczy = haszujTlo(tlo);
+        if (rzeczy && s?.dodajKonturyTla) tlo.geometry.userData.konturyRzeczy = s.dodajKonturyTla(rzeczy);
+      } catch (err) {
+        console.error('budynki:', err);
+      }
+    }) : Promise.resolve();
+    Promise.all([gotowyRuch, gotowiPrzechodnie, gotoweTlo, gotoweDetale, gotoweBudynki, gotowyHasz])
       .then(dwieKlatki) // nowe siatki i tekstury już raz narysowane (wysłane do karty) za ekranem
       .then(() => {
         window.__makieta.gotowe = true;
